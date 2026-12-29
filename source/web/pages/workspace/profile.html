@@ -1,0 +1,30 @@
+{% extends "layouts/base.html" %}
+{% block title %}Кабинет · NEXUS HUB{% endblock %}
+{% block content %}
+  <h1>Личный кабинет</h1>
+  <p><a href="/profile/{{ profile.username }}">Публичный профиль @{{ profile.username }}</a></p>
+  <p>Почта аккаунта <strong>{{ profile.email }}</strong></p>
+  <form method="post" action="/cabinet/profile">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Отображаемое имя <input name="display_name" required maxlength="60" value="{{ profile.display_name }}"></label>
+    <label>О себе <textarea name="bio" maxlength="1000" rows="5">{{ profile.bio }}</textarea></label>
+    <label class="inline"><input name="show_bio" type="checkbox" value="yes" {% if profile.show_bio %}checked{% endif %}> Показывать описание в публичном профиле</label>
+    <button>Сохранить профиль</button>
+  </form>
+  <h2>Активные сеансы</h2>
+  <ul class="sessions">
+    {% for session in sessions %}
+    <li>{% if session.current %}Этот сеанс{% else %}
+      <form method="post" action="/cabinet/sessions/{{ session.id }}/revoke">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <span>{{ session.id }}</span>
+        <button>Завершить сеанс</button>
+      </form>
+    {% endif %}</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/logout">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button>Выйти</button>
+  </form>
+{% endblock %}

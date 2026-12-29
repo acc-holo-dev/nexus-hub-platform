@@ -4,8 +4,8 @@
 |---|---|---|
 | Запуск, порт, завершение | [startup.sh](../startup.sh), [startup.cmd](../startup.cmd), [main.rs](../source/server/main.rs) | [Локальный запуск](../doc/local-run.md), эксплуатация в Release Architecture |
 | Сборка и проверки | [Cargo.toml](../source/Cargo.toml), [CI](../.github/workflows/ci.yml) | [Рабочий процесс](workflow.md), контрольные условия выпуска |
-| Аккаунт, сессия и профиль | Каркас ещё открывает только GET / | [Аккаунты](../doc/accounts.md), [маршруты](../doc/release-architecture/ROUTES.md), [данные](../doc/release-architecture/DATA.md) |
-| Верхняя панель, левое меню, тема | Полноценная оболочка запланирована | [Интерфейс](../doc/interface.md) |
+| Аккаунт, сессия и профиль | [HTTP аккаунтов](../source/server/http/accounts.rs), [HTTP профиля](../source/server/http/profile.rs), [people/identity](../source/module/people/src/identity/mod.rs) | [Аккаунты](../doc/accounts.md), [маршруты](../doc/release-architecture/ROUTES.md), [данные](../doc/release-architecture/DATA.md) |
+| Верхняя панель, левое меню, тема | [Базовый шаблон](../source/web/layouts/base.html), полноценная оболочка запланирована | [Интерфейс](../doc/interface.md) |
 | Маркетплейс, деньги и сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |
 | Найти владельца файла и обратные связи | Для действующего кода используйте поиск в Git | Скачайте [офлайн-карту](../doc/release-architecture/NEXUS-HUB-Release-Map-1.0.html) и откройте её в браузере |
 

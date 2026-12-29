@@ -9,27 +9,28 @@ permissions:
 
 jobs:
   native-startup:
-    runs-on: ubuntu-latest
+    name: Native accounts · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Rust checks
+      - name: Rust checks and build
         working-directory: source
         run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-      - name: Verify the empty page
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo build --locked
+      - name: Native PostgreSQL scenario on Linux
+        if: runner.os == 'Linux'
+        run: python3 source/tests/native_accounts.py "$(pg_config --bindir)"
+      - name: Native PostgreSQL scenario on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        shell: pwsh
         run: |
-          cargo build --manifest-path source/Cargo.toml --locked
-          ./startup.sh > hub-ci.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; cat hub-ci.log' EXIT
-          status=$(curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 4 --fail --silent --show-error --output hub-body --write-out '%{http_code}' http://127.0.0.1:8080/)
-          test "$status" = 200
-          test ! -s hub-body
-  windows-build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Verify Windows launcher and build
-        shell: cmd
-        run: startup.cmd --help
+          if (-not $env:PGBIN) { throw 'PostgreSQL binaries not found (PGBIN)' }
+          python source/tests/native_accounts.py "$env:PGBIN"

@@ -1,0 +1,9 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ profile.display_name }} · NEXUS HUB{% endblock %}
+{% block content %}
+  <h1>{{ profile.display_name }}</h1>
+  <p class="muted">@{{ profile.username }}</p>
+  {% if let Some(bio) = profile.bio %}
+  <p class="bio">{{ bio }}</p>
+  {% endif %}
+{% endblock %}

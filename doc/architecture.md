@@ -1,8 +1,8 @@
 # Архитектура NEXUS HUB
 
-## Каркас в Git
+## Первый рабочий сценарий
 
-Axum принимает GET / и возвращает пустой HTML. Tokio выполняет асинхронный запуск и остановку. Точка входа — [source/server/main.rs](../source/server/main.rs). [Cargo.toml](../source/Cargo.toml) описывает один пакет. Настройки, миграции и шаблоны подключаются по мере появления функций.
+Axum связывает обычные HTML-формы с операциями аккаунта и профиля. Tokio выполняет асинхронный ввод-вывод и остановку. Точка входа — [source/server/main.rs](../source/server/main.rs). Workspace включает приложение и библиотеку people. [Подключение PostgreSQL](../source/server/db.rs) проверяет сервер и применяет [миграцию identity](../source/database/migrations/0001_identity.sql). Askama встраивает [шаблоны](../source/web/pages/) в бинарник. Подтверждение использует локальный ящик по [инструкции запуска](local-run.md).
 
 ## Целевой выпуск
 

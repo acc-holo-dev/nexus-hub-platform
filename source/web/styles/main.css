@@ -1,0 +1,23 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light; font-family: system-ui, sans-serif; background: #f3f5f7; color: #172433; }
+body { margin: 0; }
+header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem clamp(1rem, 5vw, 4rem); background: #152437; color: #fff; }
+header a { color: inherit; }
+nav { display: flex; flex-wrap: wrap; gap: .75rem; }
+.brand { font-weight: 750; letter-spacing: .08em; text-decoration: none; }
+main { width: min(100% - 2rem, 54rem); margin: clamp(1rem, 6vw, 4rem) auto; background: #fff; border: 1px solid #d5dde5; padding: clamp(1rem, 4vw, 2rem); overflow-wrap: anywhere; }
+h1 { margin-top: 0; font-size: clamp(1.6rem, 5vw, 2.4rem); }
+a { color: #075662; text-underline-offset: .15em; }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #b05b17; outline-offset: 3px; }
+.skip { position: absolute; top: .5rem; left: .5rem; transform: translateY(-200%); padding: .5rem; background: white; }
+.skip:focus { transform: none; }
+form { display: grid; gap: 1rem; max-width: 34rem; }
+label { display: grid; gap: .35rem; }
+.inline { display: flex; align-items: center; gap: .5rem; }
+input, textarea { font: inherit; padding: .55rem; width: 100%; color: inherit; border: 1px solid #647889; border-radius: .2rem; }
+input[type=checkbox] { width: auto; }
+button, .button { justify-self: start; font: inherit; padding: .55rem .85rem; background: #075662; color: white; cursor: pointer; border: 0; border-radius: .2rem; text-decoration: none; }
+.muted { color: #506174; }
+.bio { white-space: pre-wrap; }
+.sessions { padding-inline-start: 1.2rem; }
+.sessions li { margin-block: .6rem; }
