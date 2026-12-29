@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   native-startup:
-    name: Native accounts · ${{ matrix.os }}
+    name: Native scenario · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     strategy:
@@ -26,11 +26,15 @@ jobs:
           cargo build --locked
       - name: Native PostgreSQL scenario on Linux
         if: runner.os == 'Linux'
-        run: python3 source/tests/native_accounts.py "$(pg_config --bindir)"
+        run: |
+          python3 source/tests/native_accounts.py "$(pg_config --bindir)"
+          python3 source/tests/native_publication.py "$(pg_config --bindir)"
       - name: Native PostgreSQL scenario on Windows
         if: runner.os == 'Windows'
-        timeout-minutes: 4
+        timeout-minutes: 6
         shell: pwsh
         run: |
           if (-not $env:PGBIN) { throw 'PostgreSQL binaries not found (PGBIN)' }
           python source/tests/native_accounts.py "$env:PGBIN"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/tests/native_publication.py "$env:PGBIN"

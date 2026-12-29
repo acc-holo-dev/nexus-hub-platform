@@ -1,0 +1,176 @@
+"""Verify the MTA publication flow with separate author, moderator and guest clients."""
+from http.client import HTTPConnection
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+import os
+import random
+import re
+import secrets
+import sys
+import time
+
+from native_accounts import (
+    ROOT, WINDOWS, Client, NativePostgres, csrf, free_port, login, register, run, site,
+)
+
+TITLE = "Первый бесплатный ресурс MTA"
+
+
+def zip_fixture(valid):
+    target = BytesIO()
+    with ZipFile(target, "w", compression=ZIP_DEFLATED) as archive:
+        if valid:
+            archive.writestr("meta.xml", '<meta><script src="client.lua" type="client" /></meta>')
+        # Объём выше обычного лимита HTML-формы проверяет отдельный лимит ZIP.
+        archive.writestr("client.lua", "-- " + random.Random(6).randbytes(18000).hex() + "\n")
+    return target.getvalue()
+
+
+def http_bytes(client, method, path, status, data=None, headers=None):
+    request_headers = dict(headers or {})
+    if client.cookies:
+        request_headers["Cookie"] = "; ".join(f"{key}={value}" for key, value in client.cookies.items())
+    connection = HTTPConnection("127.0.0.1", client.port, timeout=15)
+    try:
+        connection.request(method, path, data, request_headers)
+        response = connection.getresponse()
+        payload = response.read()
+        assert response.status == status, (method, path, response.status, status)
+        assert response.getheader("Cache-Control") == "no-store"
+        return response.headers, payload
+    finally:
+        connection.close()
+
+
+def upload(client, draft, archive, expected=303):
+    boundary = secrets.token_hex(18)
+    body = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n'
+        f'{csrf(client, draft)}\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="archive"; filename="mta.zip"\r\n'
+        'Content-Type: application/zip\r\n\r\n'
+    ).encode() + archive + f"\r\n--{boundary}--\r\n".encode()
+    headers, _ = http_bytes(
+        client, "POST", draft + "/versions", expected, body,
+        {"Content-Type": f"multipart/form-data; boundary={boundary}", "Origin": f"http://127.0.0.1:{client.port}"},
+    )
+    if expected != 303:
+        return None
+    location = headers["Location"]
+    assert re.fullmatch(re.escape(draft) + r"#version-([a-f0-9-]{36})", location)
+    return location.split("#version-")[1]
+
+
+def wait_state(author, draft, version, state):
+    for _ in range(60):
+        page = author.get(draft)
+        if f'id="version-{version}" data-state="{state}"' in page:
+            return page
+        time.sleep(0.25)
+    raise AssertionError(f"Version did not reach {state}")
+
+
+def hidden(guest, public, version):
+    assert TITLE not in guest.get("/market")
+    guest.get(public, 404)
+    guest.get(public + "/download", 404)
+    http_bytes(guest, "HEAD", f"/files/{version}", 404)
+    guest.get(f"/files/{version}", 404)
+
+
+def publish(port, mailbox, environment):
+    author, moderator, guest = (Client(port) for _ in range(3))
+    register(author, "alice", mailbox)
+    register(moderator, "bob", mailbox)
+    login(author, "alice")
+    login(moderator, "bob")
+    guest.request("GET", "/author/resources", 303)
+    moderator.get("/admin/moderation", 403)
+
+    launcher = ["cmd.exe", "/d", "/c", "startup.cmd"] if WINDOWS else ["./startup.sh"]
+    run(launcher + ["moderator", "grant", "bob"], cwd=ROOT, env=environment)
+    draft = author.post("/author/resources", {
+        "title": TITLE, "description": "Сценарий публикации без регистрации у гостя.",
+        "csrf": csrf(author, "/author/resources"),
+    })
+    assert draft.startswith("/author/resources/")
+    resource_id = draft.rsplit("/", 1)[1]
+    public = f"/resources/{resource_id}"
+    assert TITLE not in guest.get("/market")
+    guest.get(public, 404)
+    moderator.get(draft, 404)
+
+    invalid = upload(author, draft, zip_fixture(valid=False))
+    assert "meta.xml" in wait_state(author, draft, invalid, "rejected")
+    hidden(guest, public, invalid)
+    decision = {"decision": "approve", "reason": "Проверка арбитра", "csrf": csrf(moderator, "/cabinet")}
+    moderator.post(f"/admin/moderation/{invalid}/decision", decision, 409)
+
+    payload = zip_fixture(valid=True)
+    assert len(payload) > 16 * 1024
+    version = upload(author, draft, payload)
+    wait_state(author, draft, version, "pending_review")
+    hidden(guest, public, version)
+    assert TITLE in moderator.get("/admin/moderation")
+    author.post(f"/admin/moderation/{version}/decision", dict(decision, csrf=csrf(author, draft)), 403)
+    author.get(f"/admin/moderation/{version}/archive", 403)
+    run(launcher + ["moderator", "grant", "alice"], cwd=ROOT, env=environment)
+    author.post(f"/admin/moderation/{version}/decision", dict(decision, csrf=csrf(author, draft)), 403)
+    author.get(f"/admin/moderation/{version}/archive", 404)
+    run(launcher + ["moderator", "revoke", "alice"], cwd=ROOT, env=environment)
+    moderator.get(f"/author/resources/{resource_id}", 404)
+    _, review_copy = http_bytes(moderator, "GET", f"/admin/moderation/{version}/archive", 200)
+    assert review_copy == payload
+    assert moderator.post(f"/admin/moderation/{version}/decision", decision) == "/admin/moderation"
+    assert TITLE in guest.get("/market")
+    assert TITLE in guest.get(public)
+    headers, downloaded = http_bytes(guest, "GET", public + "/download", 200)
+    assert downloaded == payload
+    assert headers["Content-Type"] == "application/zip"
+    assert headers["Content-Disposition"].startswith("attachment;")
+    assert http_bytes(guest, "GET", f"/files/{version}", 200)[1] == payload
+    assert http_bytes(guest, "HEAD", f"/files/{version}", 200)[1] == b""
+    print("PASS draft, invalid ZIP rejected, valid ZIP checked, moderator approved, guest downloaded byte-identical ZIP", flush=True)
+
+    revoke = f"/author/versions/{version}/revoke"
+    moderator.post(revoke, {"reason": "Чужой ресурс", "csrf": csrf(moderator, "/cabinet")}, 404)
+    assert author.post(revoke, {"reason": "Отозвана автором", "csrf": csrf(author, draft)}) == draft
+    wait_state(author, draft, version, "revoked")
+    hidden(guest, public, version)
+    print("PASS withdrawal blocks catalog, card, download and direct GET/HEAD", flush=True)
+    return (public, draft, version, author.cookies)
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("Pass the directory containing native PostgreSQL binaries.")
+    with TemporaryDirectory(prefix="nexus-publication-", dir=os.environ.get("RUNNER_TEMP") if WINDOWS else None) as directory:
+        base = Path(directory)
+        postgres = NativePostgres(base, Path(sys.argv[1]).resolve())
+        mailbox = base / "mail"
+        environment = dict(
+            os.environ, NEXUS_DATABASE_URL=postgres.dsn,
+            NEXUS_MAILBOX_DIR=str(mailbox), NEXUS_STORAGE_DIR=str(base / "objects"),
+        )
+        port = free_port()
+        while port == postgres.port:
+            port = free_port()
+        try:
+            postgres.start()
+            with site(port, environment, base / "application.log"):
+                public, draft, version, cookies = publish(port, mailbox, environment)
+            postgres.stop()
+            postgres.start()
+            with site(port, environment, base / "restarted.log"):
+                hidden(Client(port), public, version)
+                wait_state(Client(port, cookies), draft, version, "revoked")
+                assert (base / "objects" / f"{version}.zip").is_file()
+            print("PASS revoked ZIP remains private after restarting PostgreSQL and NEXUS HUB", flush=True)
+        finally:
+            postgres.stop()
+
+
+if __name__ == "__main__":
+    main()

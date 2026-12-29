@@ -3,6 +3,7 @@ use axum::{
     http::StatusCode,
     response::{Html, IntoResponse, Redirect, Response},
 };
+use nexus_market::resources::{Error as MarketError, Resource, ReviewItem, Version};
 use nexus_people::identity::{IdentityError, PrivateProfile, PublicProfile, SessionInfo};
 
 #[derive(Template)]
@@ -67,6 +68,41 @@ struct Problem {
     message: &'static str,
 }
 
+#[derive(Template)]
+#[template(path = "pages/workspace/resources.html")]
+pub struct Workshop {
+    pub csrf: String,
+    pub resources: Vec<Resource>,
+    pub moderator: bool,
+}
+
+#[derive(Template)]
+#[template(path = "pages/workspace/resource.html")]
+pub struct Draft {
+    pub resource: Resource,
+    pub versions: Vec<Version>,
+    pub csrf: String,
+}
+
+#[derive(Template)]
+#[template(path = "pages/administration/moderation.html")]
+pub struct Queue {
+    pub resources: Vec<ReviewItem>,
+    pub csrf: String,
+}
+
+#[derive(Template)]
+#[template(path = "pages/marketplace/catalog.html")]
+pub struct Catalog {
+    pub resources: Vec<Resource>,
+}
+
+#[derive(Template)]
+#[template(path = "pages/marketplace/resource.html")]
+pub struct Published {
+    pub resource: Resource,
+}
+
 pub enum AppError {
     SignIn,
     NotFound,
@@ -78,6 +114,10 @@ pub enum AppError {
     Busy,
     Store,
     Mailbox,
+    Forbidden,
+    TooLarge,
+    PublicationConflict,
+    Archive,
 }
 
 impl From<IdentityError> for AppError {
@@ -91,6 +131,18 @@ impl From<IdentityError> for AppError {
             IdentityError::SessionMissing => Self::NotFound,
             IdentityError::Busy => Self::Busy,
             IdentityError::Store(_) | IdentityError::Crypto => Self::Store,
+        }
+    }
+}
+
+impl From<MarketError> for AppError {
+    fn from(error: MarketError) -> Self {
+        match error {
+            MarketError::Invalid(message) => Self::Invalid(message),
+            MarketError::NotFound => Self::NotFound,
+            MarketError::Forbidden => Self::Forbidden,
+            MarketError::Conflict => Self::PublicationConflict,
+            MarketError::Database(_) => Self::Store,
         }
     }
 }
@@ -121,6 +173,22 @@ impl IntoResponse for AppError {
             Self::Store => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Данные временно недоступны. Проверьте подключение PostgreSQL.",
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Для операции нужны права модерации. Собственную версию одобрять нельзя.",
+            ),
+            Self::TooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "ZIP не должен превышать 16 МиБ.",
+            ),
+            Self::PublicationConflict => (
+                StatusCode::CONFLICT,
+                "Состояние версии изменилось или уже есть версия на проверке.",
+            ),
+            Self::Archive => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Файл временно недоступен. Проверьте приватное хранилище.",
             ),
             Self::Mailbox => (
                 StatusCode::SERVICE_UNAVAILABLE,

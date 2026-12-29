@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod profile;
+pub mod resources;
 
 use axum::{
     http::{HeaderMap, HeaderValue, header},

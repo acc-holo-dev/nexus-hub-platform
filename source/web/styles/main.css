@@ -21,3 +21,6 @@ button, .button { justify-self: start; font: inherit; padding: .55rem .85rem; ba
 .bio { white-space: pre-wrap; }
 .sessions { padding-inline-start: 1.2rem; }
 .sessions li { margin-block: .6rem; }
+
+.resource-version { border-top: 1px solid #d5dde5; padding-block: 0.8rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }

@@ -6,12 +6,14 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use nexus_market::resources::Resources;
 use nexus_people::identity::Identity;
 use sqlx::PgPool;
 
 use crate::{
-    http::{accounts, profile},
+    http::{accounts, profile, resources},
     mailbox::Mailbox,
+    storage::{MAX_ARCHIVE, Storage},
     view,
 };
 
@@ -20,6 +22,8 @@ pub struct App {
     pub people: Identity,
     pub pool: PgPool,
     pub mailbox: Mailbox,
+    pub resources: Resources,
+    pub storage: Storage,
     pub origin: String,
 }
 
@@ -46,6 +50,26 @@ pub fn router(app: App, authority: String) -> Router {
         .route("/cabinet/profile", post(profile::save))
         .route("/cabinet/sessions/{id}/revoke", post(accounts::revoke))
         .route("/profile/{username}", get(profile::public))
+        .route("/market", get(resources::catalog))
+        .route("/resources/{id}", get(resources::published))
+        .route("/resources/{id}/download", get(resources::latest))
+        .route("/files/{id}", get(resources::by_version))
+        .route(
+            "/author/resources",
+            get(resources::workshop).post(resources::create),
+        )
+        .route("/author/resources/{id}", get(resources::draft))
+        .route(
+            "/author/resources/{id}/versions",
+            post(resources::upload).layer(DefaultBodyLimit::max(MAX_ARCHIVE + 64 * 1024)),
+        )
+        .route("/author/versions/{id}/revoke", post(resources::revoke))
+        .route("/admin/moderation", get(resources::queue))
+        .route(
+            "/admin/moderation/{id}/archive",
+            get(resources::moderator_archive),
+        )
+        .route("/admin/moderation/{id}/decision", post(resources::decide))
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn_with_state(boundary, web_boundary))
         .with_state(app)
