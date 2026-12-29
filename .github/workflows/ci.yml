@@ -8,10 +8,8 @@ permissions:
   contents: read
 
 jobs:
-  native-postgres:
+  native-startup:
     runs-on: ubuntu-latest
-    env:
-      DATABASE_URL: postgres://nexus_ci:local_job_only@127.0.0.1:5432/nexus_ci
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Rust checks
@@ -19,28 +17,15 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
-      - name: Start PostgreSQL
+      - name: Verify the empty page
         run: |
-          if ! command -v psql >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends postgresql
-          fi
-          sudo systemctl start postgresql
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE nexus_ci LOGIN PASSWORD 'local_job_only'"
-          sudo -u postgres createdb -O nexus_ci nexus_ci
-      - name: Verify native startup
-        run: |
-          ./startup.sh migrate
-          ./startup.sh migrate
+          cargo build --manifest-path source/Cargo.toml --locked
           ./startup.sh > hub-ci.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; cat hub-ci.log' EXIT
-          curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 4 --fail --silent --show-error http://127.0.0.1:8080/health/ready
-          curl --fail --silent --show-error http://127.0.0.1:8080/health/live
-          curl --fail --silent --show-error http://127.0.0.1:8080/auth/register > hub-register.html
-          grep -q 'name="csrf"' hub-register.html
-          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/workspace)" = 303
+          status=$(curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 4 --fail --silent --show-error --output hub-body --write-out '%{http_code}' http://127.0.0.1:8080/)
+          test "$status" = 200
+          test ! -s hub-body
   windows-build:
     runs-on: windows-latest
     steps:

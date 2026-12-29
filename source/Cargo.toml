@@ -9,18 +9,5 @@ name = "nexus-hub"
 path = "server/main.rs"
 
 [dependencies]
-anyhow = "1"
-argon2 = { version = "0.5.3", features = ["std"] }
-askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "config"] }
-axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "matched-path", "query", "tokio", "tracing"] }
-cookie = "0.18"
-dotenvy = "0.15"
-serde = { version = "1", features = ["derive"] }
-sha2 = "0.10"
-sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "migrate", "macros"] }
-subtle = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
-toml = "0.9"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-uuid = { version = "1", features = ["v4"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
