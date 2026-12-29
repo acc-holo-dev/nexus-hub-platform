@@ -29,6 +29,7 @@ jobs:
         run: python3 source/tests/native_accounts.py "$(pg_config --bindir)"
       - name: Native PostgreSQL scenario on Windows
         if: runner.os == 'Windows'
+        timeout-minutes: 4
         shell: pwsh
         run: |
           if (-not $env:PGBIN) { throw 'PostgreSQL binaries not found (PGBIN)' }

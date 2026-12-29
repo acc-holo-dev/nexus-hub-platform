@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from urllib.parse import urlencode, urlsplit
 import os
 import re
@@ -30,11 +30,16 @@ def native_path(bin_dir, name):
 
 
 def run(command, **kwargs):
-    result = subprocess.run(command, capture_output=True, timeout=60, **kwargs)
-    if result.returncode:
-        # Never include environment variables, SQL input, cookies, or mailbox URLs.
-        raise RuntimeError(result.stderr.decode("utf-8", "replace").strip())
-    return result.stdout
+    # Дочерний сервер Windows может унаследовать PIPE от pg_ctl. Временные
+    # файлы позволяют дождаться только утилиты, не дожидаясь закрытия PIPE сервером.
+    with TemporaryFile() as stdout, TemporaryFile() as stderr:
+        result = subprocess.run(command, stdout=stdout, stderr=stderr, timeout=60, **kwargs)
+        if result.returncode:
+            # Never include environment variables, SQL input, cookies, or mailbox URLs.
+            stderr.seek(0)
+            raise RuntimeError(stderr.read().decode("utf-8", "replace").strip())
+        stdout.seek(0)
+        return stdout.read()
 
 
 class NativePostgres:
@@ -283,6 +288,7 @@ def main():
     with TemporaryDirectory(prefix="nexus-accounts-", dir=temp_root) as directory:
         base = Path(directory)
         postgres = NativePostgres(base, binaries)
+        print("PASS disposable cluster initialized", flush=True)
         mailbox = base / "mail"
         environment = dict(os.environ, NEXUS_DATABASE_URL=postgres.dsn, NEXUS_MAILBOX_DIR=str(mailbox))
         # Reserve the HTTP port independently of PostgreSQL.
@@ -298,6 +304,7 @@ def main():
 
         try:
             postgres.start()
+            print("PASS native PostgreSQL started with an ordinary database owner", flush=True)
             for _ in range(2):
                 run(launcher + ["migrate"], cwd=ROOT, env=environment)
             with site(port, environment, base / "app.log"):
