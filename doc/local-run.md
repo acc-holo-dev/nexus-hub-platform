@@ -4,8 +4,8 @@
 
 | Среда | Команда из корня репозитория |
 |---|---|
-| Linux и WSL | `./startup.sh` |
-| Windows PowerShell | `.\startup.cmd` |
+| Linux и WSL | `./startup.sh serve` |
+| Windows PowerShell | `.\startup.cmd serve` |
 
 Открой `http://127.0.0.1:8080/`. Сервер возвращает HTTP 200 и пустую страницу. Для остановки нажми Ctrl+C.
 
@@ -14,12 +14,14 @@
 Задай `NEXUS_LISTEN` перед запуском. Например, для другого локального порта:
 
 ```sh
-NEXUS_LISTEN=127.0.0.1:8081 ./startup.sh
+NEXUS_LISTEN=127.0.0.1:8081 ./startup.sh serve
 ```
 
 ```powershell
 $env:NEXUS_LISTEN = '127.0.0.1:8081'
-.\startup.cmd
+.\startup.cmd serve
 ```
 
 Для доступа из локальной сети укажи адрес сетевого интерфейса хоста и открой этот IP в браузере. Если сервер не запустился, консоль покажет ошибку адреса или занятого порта.
+
+Из корня можно получить справку командами `./startup.sh --help` или `.\startup.cmd --help`. Не используйте чужой порт при проверке. В текущем режиме PostgreSQL не нужна. Контракт будущей настройки БД описан в [Release Architecture](release-architecture/README.md).
