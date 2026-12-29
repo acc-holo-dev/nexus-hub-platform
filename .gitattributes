@@ -1,0 +1,4 @@
+# Linux launchers and SQLx migration checksums must be stable across checkouts.
+*.sh text eol=lf
+*.sql text eol=lf
+*.cmd text eol=crlf
