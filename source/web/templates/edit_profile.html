@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="narrow">
+  <header class="page-header">
+    <a class="page-context" href="/workspace">Личный кабинет</a>
+    <h1>Редактировать профиль</h1>
+    <p>Эти поля отображаются на публичной странице.</p>
+  </header>
+  {% if !message.is_empty() %}
+  <p class="notice notice--error" id="form-message" role="alert">{{ message }}</p>
+  {% endif %}
+  <form class="form panel" action="/workspace/profile" method="post"{% if !message.is_empty() %} aria-describedby="form-message"{% endif %}>
+    <input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+    <label class="field" for="display-name">
+      <span>Отображаемое имя</span>
+      <input id="display-name" name="display_name" value="{{ display_name }}" required>
+    </label>
+    <label class="field" for="bio">
+      <span>О себе</span>
+      <textarea id="bio" name="bio" rows="5">{{ bio }}</textarea>
+    </label>
+    <div class="inline-actions">
+      <button class="button button--primary" type="submit">Сохранить</button>
+      <a class="button button--plain" href="{{ chrome.profile_url }}">Открыть профиль</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

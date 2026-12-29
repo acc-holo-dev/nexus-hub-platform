@@ -1,0 +1,10 @@
+<aside class="leftbar" id="leftbar">
+  <nav aria-label="Основная навигация">
+    {% for item in chrome.links %}
+    <a class="nav-link" href="{{ item.href }}" title="{{ item.label }}"{% if item.active %} aria-current="page"{% endif %}>
+      <span class="icon icon--{{ item.icon }}" aria-hidden="true"></span>
+      <span class="nav-link__text">{{ item.label }}</span>
+    </a>
+    {% endfor %}
+  </nav>
+</aside>

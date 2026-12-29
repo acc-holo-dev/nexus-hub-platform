@@ -1,0 +1,35 @@
+<header class="topbar">
+  <div class="topbar__lead">
+    <button class="icon-button icon-button--quiet" type="button" id="rail-toggle" aria-controls="leftbar" aria-expanded="true" aria-label="Свернуть меню" hidden>
+      <span class="icon icon--panel" aria-hidden="true"></span>
+    </button>
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">N</span>
+      <span>NEXUS <b>HUB</b></span>
+    </a>
+  </div>
+  <div class="topbar__actions">
+    <button class="icon-button icon-button--quiet" type="button" id="theme-toggle" aria-label="Переключить тему" hidden>
+      <span class="icon icon--theme" aria-hidden="true"></span>
+    </button>
+    {% if chrome.signed_in %}
+    <details class="account">
+      <summary class="account__trigger">
+        <span class="avatar" aria-hidden="true"><span class="icon icon--person"></span></span>
+        <span class="account__name">{{ chrome.display_name }}</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="account__menu">
+        <a href="/workspace">Личный кабинет</a>
+        <a href="{{ chrome.profile_url }}">Публичный профиль</a>
+        <form action="/auth/logout" method="post">
+          <input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+          <button type="submit">Выйти</button>
+        </form>
+      </div>
+    </details>
+    {% else %}
+    <a class="button button--plain" href="/auth/login">Войти</a>
+    {% endif %}
+  </div>
+</header>
