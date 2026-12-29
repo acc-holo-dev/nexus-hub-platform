@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+  <h1>Личный кабинет</h1>
+  <p>Ты вошёл как {{ chrome.display_name }}.</p>
+</header>
+<section class="action-list" aria-label="Управление профилем">
+  <a class="action-row" href="/workspace/profile">
+    <span class="action-row__icon icon icon--person" aria-hidden="true"></span>
+    <span><strong>Редактировать профиль</strong><span>Имя и информация о себе</span></span>
+    <span class="chevron chevron--right" aria-hidden="true"></span>
+  </a>
+  <a class="action-row" href="{{ chrome.profile_url }}">
+    <span class="action-row__icon icon icon--home" aria-hidden="true"></span>
+    <span><strong>Открыть публичный профиль</strong><span>Посмотреть, что видят другие</span></span>
+    <span class="chevron chevron--right" aria-hidden="true"></span>
+  </a>
+</section>
+{% endblock %}

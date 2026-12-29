@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header page-header--home">
+  <h1>Главная</h1>
+  <p>NEXUS HUB объединяет твой аккаунт, публичный профиль и личный кабинет.</p>
+</header>
+{% if chrome.signed_in %}
+<section class="action-list" aria-label="Быстрые действия">
+  <a class="action-row" href="/workspace">
+    <span class="action-row__icon icon icon--workspace" aria-hidden="true"></span>
+    <span><strong>Личный кабинет</strong><span>Управление своим профилем</span></span>
+    <span class="chevron chevron--right" aria-hidden="true"></span>
+  </a>
+  <a class="action-row" href="{{ chrome.profile_url }}">
+    <span class="action-row__icon icon icon--person" aria-hidden="true"></span>
+    <span><strong>Публичный профиль</strong><span>Твоя страница для посетителей HUB</span></span>
+    <span class="chevron chevron--right" aria-hidden="true"></span>
+  </a>
+</section>
+{% else %}
+<div class="inline-actions">
+  <a class="button button--primary" href="/auth/register">Создать аккаунт</a>
+  <a class="button" href="/auth/login">Войти</a>
+</div>
+{% endif %}
+{% endblock %}

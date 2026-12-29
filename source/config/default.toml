@@ -1,0 +1,4 @@
+listen = "127.0.0.1:8080"
+secure_cookies = false
+database_connections = 8
+password_workers = 2

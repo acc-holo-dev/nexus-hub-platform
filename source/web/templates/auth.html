@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="narrow">
+  <header class="page-header">
+    {% if register %}
+    <h1>Создать аккаунт</h1>
+    <p>Имя пользователя будет видно в публичном профиле.</p>
+    {% else %}
+    <h1>Вход в NEXUS HUB</h1>
+    <p>Введи email и пароль своего аккаунта.</p>
+    {% endif %}
+  </header>
+
+  {% if !message.is_empty() %}
+  <p class="notice notice--error" id="form-message" role="alert">{{ message }}</p>
+  {% endif %}
+
+  <form class="form panel" method="post" action="{% if register %}/auth/register{% else %}/auth/login{% endif %}"{% if !message.is_empty() %} aria-describedby="form-message"{% endif %}>
+    <input type="hidden" name="csrf" value="{{ chrome.csrf }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if register %}
+    <label class="field" for="username">
+      <span>Имя пользователя</span>
+      <input id="username" name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="username-hint" required>
+      <small id="username-hint">От 3 до 24 символов. Латинские буквы, цифры и подчёркивание.</small>
+    </label>
+    {% endif %}
+    <label class="field" for="email">
+      <span>Email</span>
+      <input id="email" name="email" type="email" value="{{ email }}" autocomplete="{% if register %}email{% else %}username{% endif %}" autocapitalize="none" spellcheck="false" required>
+    </label>
+    <label class="field" for="password">
+      <span>Пароль</span>
+      <input id="password" name="password" type="password" autocomplete="{% if register %}new-password{% else %}current-password{% endif %}" required>
+    </label>
+    <div class="inline-actions">
+      <button class="button button--primary" type="submit">{% if register %}Создать аккаунт{% else %}Войти{% endif %}</button>
+    </div>
+  </form>
+
+  {% if register %}
+  <form class="after-form" action="/auth/login" method="get">
+    <input type="hidden" name="next" value="{{ next }}">
+    <span>Уже есть аккаунт?</span>
+    <button class="text-button" type="submit">Войти</button>
+  </form>
+  {% else %}
+  <form class="after-form" action="/auth/register" method="get">
+    <input type="hidden" name="next" value="{{ next }}">
+    <span>Первый раз в NEXUS HUB?</span>
+    <button class="text-button" type="submit">Создать аккаунт</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
