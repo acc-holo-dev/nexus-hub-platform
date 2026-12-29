@@ -44,8 +44,14 @@ class NativePostgres:
         self.log = base / "postgres.log"
         self.port = free_port()
         self.password = secrets.token_hex(24)
+        self.admin_password = secrets.token_hex(24)
+        self.provisioned = False
+        if WINDOWS:
+            # initdb and pg_ctl use a restricted token. Python 3.13 gives its temp
+            # directory an ACL that excludes this token. Grant access only here.
+            run(["icacls", str(base), "/grant", "*S-1-5-32-545:(OI)(CI)M"])
         admin_password_file = base / "postgres-password"
-        admin_password_file.write_text(secrets.token_hex(24) + "\n", encoding="ascii")
+        admin_password_file.write_text(self.admin_password + "\n", encoding="ascii")
         try:
             run([
                 native_path(binaries, "initdb"), "-D", str(self.data), "-U", "postgres",
@@ -54,18 +60,21 @@ class NativePostgres:
             ])
         finally:
             admin_password_file.unlink()
-        # Bootstrap an ordinary database owner in a fresh, stopped cluster.
-        setup = (
+        if not WINDOWS:
+            # Под Unix отдельный сервер для начальной настройки роли не нужен.
+            output = run(
+                [native_path(binaries, "postgres"), "--single", "-D", str(self.data), "postgres"],
+                input=self.setup_sql(),
+            )
+            if b"ERROR:" in output:
+                raise RuntimeError("Could not provision the test role and database.")
+            self.provisioned = True
+
+    def setup_sql(self):
+        return (
             f"CREATE ROLE nexus_test LOGIN PASSWORD '{self.password}';\n"
             "CREATE DATABASE nexus OWNER nexus_test;\n"
         ).encode("ascii")
-        output = run(
-            [native_path(binaries, "postgres"), "--single", "-D", str(self.data), "postgres"],
-            input=setup,
-        )
-        if b"ERROR:" in output:
-            raise RuntimeError("Could not provision the test role and database.")
-
     @property
     def dsn(self):
         return f"postgresql://nexus_test:{self.password}@127.0.0.1:{self.port}/nexus"
@@ -76,6 +85,13 @@ class NativePostgres:
             "-o", f"-p {self.port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=",
             "-w", "-t", "30", "start",
         ])
+        if not self.provisioned:
+            # На Windows pg_ctl запускает сервер с ограниченными правами.
+            run([
+                native_path(self.binary, "psql"), "-X", "-w", "-v", "ON_ERROR_STOP=1",
+                "-h", "127.0.0.1", "-p", str(self.port), "-U", "postgres", "-d", "postgres",
+            ], input=self.setup_sql(), env=dict(os.environ, PGPASSWORD=self.admin_password))
+            self.provisioned = True
 
     def stop(self):
         if (self.data / "postmaster.pid").exists():
@@ -263,7 +279,8 @@ def main():
         raise SystemExit("Pass the absolute directory containing PostgreSQL initdb, postgres and pg_ctl.")
     binaries = Path(sys.argv[1]).resolve()
     print(run([native_path(binaries, "postgres"), "--version"]).decode().strip(), flush=True)
-    with TemporaryDirectory(prefix="nexus-accounts-") as directory:
+    temp_root = os.environ.get("RUNNER_TEMP") if WINDOWS else None
+    with TemporaryDirectory(prefix="nexus-accounts-", dir=temp_root) as directory:
         base = Path(directory)
         postgres = NativePostgres(base, binaries)
         mailbox = base / "mail"
