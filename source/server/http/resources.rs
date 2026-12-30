@@ -312,7 +312,7 @@ async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError>
         .read(&archive)
         .await
         .map_err(|_| AppError::Archive)?;
-    check_content(&app, &archive, &bytes).await?;
+    check_content(app, &archive, &bytes).await?;
     // Пока файл читался, версия могла быть отозвана или заменена.
     app.resources.download(version).await?;
     Ok(attachment(bytes, permit))
