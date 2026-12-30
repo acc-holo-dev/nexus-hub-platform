@@ -1,3 +1,4 @@
+mod antivirus;
 mod app;
 mod db;
 mod http;
@@ -46,7 +47,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
-                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (blocks serve without a scanner)"
+                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)"
             );
             return Ok(());
         }
@@ -105,9 +106,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
         Err(env::VarError::NotPresent) => {}
         Ok(policy) if policy == "local-structural" => {}
         Ok(policy) if policy == "required" => {
-            return Err(
-                "NEXUS_ANTIVIRUS_POLICY=required: антивирус не подключён. Запуск запрещён.".into(),
-            );
+            antivirus::initialize().await.map_err(|_| {
+                "NEXUS_ANTIVIRUS_POLICY=required: проверьте NEXUS_CLAMD_ADDR и базы ClamAV."
+            })?;
         }
         _ => return Err("Неизвестный режим NEXUS_ANTIVIRUS_POLICY.".into()),
     }

@@ -229,10 +229,12 @@ pub async fn decide(
             .approval_archive(principal.account_id(), id)
             .await?;
         let _permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
-        app.storage
+        let bytes = app
+            .storage
             .read(&archive)
             .await
             .map_err(|_| AppError::Archive)?;
+        check_content(&bytes).await?;
         // Роль и состояние повторно проверяются в транзакции review.
     }
     let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
@@ -310,6 +312,7 @@ async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError>
         .read(&archive)
         .await
         .map_err(|_| AppError::Archive)?;
+    check_content(&bytes).await?;
     // Пока файл читался, версия могла быть отозвана или заменена.
     app.resources.download(version).await?;
     Ok(attachment(bytes, permit))
@@ -329,8 +332,15 @@ pub async fn moderator_archive(
         .read(&archive)
         .await
         .map_err(|_| AppError::Archive)?;
+    check_content(&bytes).await?;
     app.resources.review_archive(actor, id).await?;
     Ok(attachment(bytes, permit))
+}
+
+async fn check_content(bytes: &[u8]) -> Result<(), AppError> {
+    crate::antivirus::scan(bytes)
+        .await
+        .map_err(|_| AppError::Archive)
 }
 
 struct Transfer {
@@ -350,7 +360,7 @@ fn attachment(bytes: Vec<u8>, permit: OwnedSemaphorePermit) -> Response {
             (header::CONTENT_TYPE, "application/zip"),
             (
                 header::HeaderName::from_static("x-nexus-antivirus"),
-                "not-scanned",
+                crate::antivirus::status(),
             ),
             (
                 header::CONTENT_DISPOSITION,

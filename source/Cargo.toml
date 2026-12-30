@@ -18,6 +18,7 @@ name = "nexus-hub"
 path = "server/main.rs"
 
 [dependencies]
+httpdate = "1"
 askama = { version = "0.14", default-features = false, features = ["config", "derive", "std"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "multipart", "query", "tokio"] }
 nexus-people = { path = "module/people" }
