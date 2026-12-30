@@ -9,6 +9,7 @@ import os
 import random
 import re
 import secrets
+import socketserver
 import subprocess
 import sys
 import threading
@@ -50,6 +51,50 @@ def check_policy(environment):
         assert b"NEXUS HUB listening" not in result.stdout
         assert not Path(environment["NEXUS_STORAGE_DIR"]).exists()
     print("PASS required, empty and unknown antivirus policies prevent startup", flush=True)
+
+
+def rescan(environment, public, version, payload):
+    class Scanner(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.request.settimeout(4)
+            if self.rfile.read(1) != b"z":
+                return
+            cmd = self.rfile.read(8)
+            if cmd == b"VERSION\0":
+                stamp = time.asctime(time.gmtime(time.time() - self.server.age))
+                self.wfile.write(f"ClamAV 1.4.0/12345/{stamp}\0".encode())
+                return
+            assert cmd == b"INSTREAM" and self.rfile.read(1) == b"\0"
+            data = bytearray()
+            while size := int.from_bytes(self.rfile.read(4), "big"):
+                data.extend(self.rfile.read(size))
+            self.server.last = bytes(data)
+            self.wfile.write(self.server.reply)
+
+    with socketserver.TCPServer(("127.0.0.1", 0), Scanner) as scanner:
+        scanner.age = 60
+        scanner.reply = b"stream: OK\0"
+        threading.Thread(target=scanner.serve_forever, daemon=True).start()
+        port = free_port()
+        env = dict(environment, NEXUS_ANTIVIRUS_POLICY="required",
+                   NEXUS_CLAMD_ADDR=f"127.0.0.1:{scanner.server_address[1]}")
+        try:
+            with site(port, env, Path(environment["NEXUS_STORAGE_DIR"]).parent / "required.log"):
+                client = Client(port)
+                path = public + "/download"
+                headers, body = http_bytes(client, "GET", path, 200)
+                assert scanner.last == body == payload
+                assert headers["X-Nexus-Antivirus"] == "clamav-no-detection"
+                for scanner.reply in (b"stream: test FOUND\0", b"stream: ERROR\0", b"stream: OK"):
+                    http_bytes(client, "GET", path, 503)
+                scanner.reply = b"stream: OK\0"
+                for scanner.age in (72 * 3600, -3600):
+                    http_bytes(client, "HEAD", f"/files/{version}", 503)
+                scanner.age = 60
+                assert http_bytes(client, "GET", path, 200)[1] == payload
+        finally:
+            scanner.shutdown()
+    print("PASS ClamAV protocol fixture, rescan, detection, errors, database age and recovery", flush=True)
 
 
 def zip_fixture(valid):
@@ -251,8 +296,8 @@ def publish(port, mailbox, environment):
         cwd=ROOT / "source", env=quota_env, timeout=180)
     version = upload(author, draft, payload)
     pending = wait_state(author, draft, version, "pending_review")
-    assert "Структура ZIP проверена" in pending and "Антивирусная проверка не выполняется" in pending
-    assert "Антивирусная проверка не выполнялась" in moderator.get("/admin/moderation")
+    assert "Структура ZIP проверена" in pending and "антивирусная проверка не выполняется" in pending
+    assert "антивирусная проверка не выполняется" in moderator.get("/admin/moderation")
     hidden(guest, public, version)
     assert TITLE in moderator.get("/admin/moderation")
     author.post(f"/admin/moderation/{version}/decision", dict(decision, csrf=csrf(author, draft)), 403)
@@ -387,7 +432,7 @@ def publish(port, mailbox, environment):
     assert moderator.post(f"/admin/moderation/{version}/decision", decision) == "/admin/moderation"
     assert TITLE in guest.get("/market")
     card = guest.get(public)
-    assert TITLE in card and "Антивирусная проверка не выполнялась" in card
+    assert TITLE in card and "антивирусная проверка не выполняется" in card
     if WINDOWS:
         with exposed_acl(stored):
             http_bytes(guest, "GET", public + "/download", 503)
@@ -402,6 +447,7 @@ def publish(port, mailbox, environment):
     assert headers["X-Nexus-Antivirus"] == "not-scanned" and body == b""
     print("PASS draft, invalid ZIP rejected, valid ZIP checked, moderator approved, guest downloaded byte-identical ZIP", flush=True)
 
+    rescan(environment, public, version, payload)
     revoke = f"/author/versions/{version}/revoke"
     moderator.post(revoke, {"reason": "Чужой ресурс", "csrf": csrf(moderator, "/cabinet")}, 404)
     assert author.post(revoke, {"reason": "Отозвана автором", "csrf": csrf(author, draft)}) == draft

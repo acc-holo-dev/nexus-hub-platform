@@ -88,7 +88,11 @@ async fn scan_archive(
         .ok_or(())?;
     let mut command = Command::new(override_executable.unwrap_or(&executable));
     command.arg("__scan-worker");
-    run_worker(command, &bytes, WORKER_TIMEOUT).await
+    let verdict = run_worker(command, &bytes, WORKER_TIMEOUT).await?;
+    if verdict.is_ok() {
+        crate::antivirus::scan(&bytes).await?;
+    }
+    Ok(verdict)
 }
 
 /// Время запуска защиты и передачи по каналам входит в общий бюджет.
