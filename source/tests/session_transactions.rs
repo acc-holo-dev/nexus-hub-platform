@@ -188,6 +188,34 @@ async fn session_revocation_and_resource_change_are_serialized() {
     let cleanup = market.claim_scan().await.unwrap().unwrap();
     assert_eq!(cleanup.archive.id, last.id);
     cleanup.finish(Err("Временная запись теста")).await.unwrap();
+
+    // Сверка держит ту же блокировку, что и запись нового архива.
+    let mut audit = pool.begin().await.unwrap();
+    let references = market.audit_archives(&mut audit).await.unwrap();
+    assert!(
+        references
+            .iter()
+            .any(|(id, size)| *id == last.id && *size == 5)
+    );
+    let mut writer = tokio::spawn({
+        let pool = pool.clone();
+        let market = market.clone();
+        let owner = second.account_id();
+        async move {
+            let mut transaction = pool.begin().await.unwrap();
+            market.reserve_capacity(&mut transaction, owner, 1).await
+        }
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), &mut writer)
+            .await
+            .is_err()
+    );
+    audit.rollback().await.unwrap();
+    assert!(matches!(
+        writer.await.unwrap(),
+        Err(nexus_market::resources::Error::Quota)
+    ));
     sqlx::query("UPDATE ops.storage_limits SET max_owner_bytes = 134217728 WHERE singleton")
         .execute(&pool)
         .await

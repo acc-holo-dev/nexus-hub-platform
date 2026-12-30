@@ -8,9 +8,11 @@ import os
 import random
 import re
 import secrets
+import subprocess
 import sys
 import threading
 import time
+import uuid
 
 from native_accounts import (
     ROOT, WINDOWS, Client, NativePostgres, csrf, free_port, login, register, run, site,
@@ -229,8 +231,38 @@ def publish(port, mailbox, environment):
     moderator.get(f"/author/resources/{resource_id}", 404)
     _, review_copy = http_bytes(moderator, "GET", f"/admin/moderation/{version}/archive", 200)
     assert review_copy == payload
-    # Модератор не должен публиковать повреждённый или пропавший объект.
     stored = Path(environment["NEXUS_STORAGE_DIR"]) / f"{version}.zip"
+    audit = launcher + ["storage", "audit"]
+    output = run(audit, cwd=ROOT, env=environment)
+    assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
+    orphan_id = str(uuid.uuid4())
+    orphan = objects / f"{orphan_id}.zip"
+    extra = objects / "unexpected-directory"
+    backup = objects.parent / "audit-backup.zip"
+    stored.rename(backup)
+    orphan.write_bytes(b"orphan data")
+    extra.mkdir()
+    try:
+        output = run(audit, cwd=ROOT, env=environment)
+        assert b"missing=1 orphan=1 size_mismatch=0 unexpected=1" in output
+        assert f"missing {version}".encode() in output
+        assert f"orphan {orphan_id}".encode() in output
+        assert backup.read_bytes() == payload and orphan.read_bytes() == b"orphan data"
+    finally:
+        extra.rmdir()
+        orphan.unlink()
+        backup.rename(stored)
+    stored.write_bytes(payload[:-1])
+    output = run(audit, cwd=ROOT, env=environment)
+    assert b"missing=0 orphan=0 size_mismatch=1 unexpected=0" in output
+    assert f"size_mismatch {version}".encode() in output
+    stored.write_bytes(payload)
+    absent = objects.parent / "missing-audit-directory"
+    failure = subprocess.run(audit, cwd=ROOT, env=dict(environment, NEXUS_STORAGE_DIR=str(absent)),
+                             capture_output=True, timeout=60)
+    assert failure.returncode != 0 and not absent.exists()
+    print("PASS storage audit reports inconsistencies without modifying files", flush=True)
+    # Модератор не должен публиковать повреждённый или пропавший объект.
     stored.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
     moderator.post(f"/admin/moderation/{version}/decision", decision, 503)
     hidden(guest, public, version)

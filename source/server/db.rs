@@ -8,6 +8,23 @@ use sqlx::{
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./database/migrations");
 
 pub async fn open() -> Result<PgPool, String> {
+    let (pool, version) = connect().await?;
+    MIGRATIONS.run(&pool).await.map_err(|error| {
+        // DSN и параметры соединения не должны попадать в диагностику.
+        match error {
+            sqlx::migrate::MigrateError::VersionMismatch(version) =>
+                format!("Контрольная сумма миграции {version} отличается от применённой."),
+            sqlx::migrate::MigrateError::VersionMissing(version) =>
+                format!("База содержит неизвестную миграцию {version}. Проверьте версию приложения."),
+            _ => "Миграции PostgreSQL не применены. Проверьте права на выделенную базу и историю миграций.".to_owned(),
+        }
+    })?;
+    println!("PostgreSQL {}, схема готова", version / 10_000);
+    Ok(pool)
+}
+
+/// Подключение для диагностики не применяет миграции и не меняет схему.
+pub async fn connect() -> Result<(PgPool, i32), String> {
     let connection = env::var("NEXUS_DATABASE_URL")
         .map_err(|_| "Задайте NEXUS_DATABASE_URL для локальной PostgreSQL.".to_owned())?;
     if !(connection.starts_with("postgres://") || connection.starts_with("postgresql://")) {
@@ -38,16 +55,5 @@ pub async fn open() -> Result<PgPool, String> {
     if version < 160_000 {
         return Err("Требуется PostgreSQL 16 или новее.".to_owned());
     }
-    MIGRATIONS.run(&pool).await.map_err(|error| {
-        // DSN и параметры соединения не должны попадать в диагностику.
-        match error {
-            sqlx::migrate::MigrateError::VersionMismatch(version) =>
-                format!("Контрольная сумма миграции {version} отличается от применённой."),
-            sqlx::migrate::MigrateError::VersionMissing(version) =>
-                format!("База содержит неизвестную миграцию {version}. Проверьте версию приложения."),
-            _ => "Миграции PostgreSQL не применены. Проверьте права на выделенную базу и историю миграций.".to_owned(),
-        }
-    })?;
-    println!("PostgreSQL {}, схема готова", version / 10_000);
-    Ok(pool)
+    Ok((pool, version))
 }
