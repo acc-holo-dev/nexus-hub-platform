@@ -1,0 +1,23 @@
+{% extends "layouts/base.html" %}
+{% block title %}Модерация MTA · NEXUS HUB{% endblock %}
+{% block content %}
+  <h1>Модерация ресурсов MTA</h1>
+  {% if resources.is_empty() %}<p>Очередь пуста.</p>{% endif %}
+  {% for resource in resources %}
+  <section class="resource-version">
+    <h2>{{ resource.title }}</h2>
+    <p>Автор @{{ resource.author }}</p>
+    <p class="bio">{{ resource.description }}</p>
+    <p>Проверена только структура ZIP. В режиме local-structural антивирусная проверка не выполняется. В режиме required используется ClamAV. Используйте изолированную среду для просмотра. Не запускайте содержимое архива.</p>
+    <p><a href="/admin/moderation/{{ resource.version_id }}/archive">Скачать ZIP для проверки</a></p>
+    <form method="post" action="/admin/moderation/{{ resource.version_id }}/decision">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Причина решения <input name="reason" required maxlength="500"></label>
+      <div class="actions">
+        <button name="decision" value="approve">Одобрить и опубликовать</button>
+        <button name="decision" value="reject">Отклонить</button>
+      </div>
+    </form>
+  </section>
+  {% endfor %}
+{% endblock %}

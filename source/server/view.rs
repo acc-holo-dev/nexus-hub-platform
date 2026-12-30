@@ -1,0 +1,234 @@
+use askama::Template;
+use axum::{
+    http::StatusCode,
+    response::{Html, IntoResponse, Redirect, Response},
+};
+use nexus_market::resources::{Error as MarketError, Resource, ReviewItem, Version};
+use nexus_people::identity::{IdentityError, PrivateProfile, PublicProfile, SessionInfo};
+
+#[derive(Template)]
+#[template(path = "pages/home.html")]
+pub struct Home;
+
+#[derive(Template)]
+#[template(path = "pages/accounts/auth.html")]
+pub struct Auth {
+    pub title: &'static str,
+    pub step: &'static str,
+    pub csrf: String,
+    pub confirmation: Option<String>,
+}
+
+impl Auth {
+    pub fn register() -> Self {
+        Self {
+            title: "Создать аккаунт",
+            step: "register",
+            csrf: String::new(),
+            confirmation: None,
+        }
+    }
+
+    pub fn login() -> Self {
+        Self {
+            title: "Вход",
+            step: "login",
+            csrf: String::new(),
+            confirmation: None,
+        }
+    }
+
+    pub fn verify(confirmation: Option<String>) -> Self {
+        Self {
+            title: "Подтверждение почты",
+            step: "verify",
+            csrf: String::new(),
+            confirmation,
+        }
+    }
+}
+
+#[derive(Template)]
+#[template(path = "pages/workspace/profile.html")]
+pub struct Cabinet {
+    pub profile: PrivateProfile,
+    pub csrf: String,
+    pub sessions: Vec<SessionInfo>,
+}
+
+#[derive(Template)]
+#[template(path = "pages/accounts/profile.html")]
+pub struct Public {
+    pub profile: PublicProfile,
+}
+
+#[derive(Template)]
+#[template(path = "pages/errors/problem.html")]
+struct Problem {
+    message: &'static str,
+}
+
+#[derive(Template)]
+#[template(path = "pages/workspace/resources.html")]
+pub struct Workshop {
+    pub csrf: String,
+    pub resources: Vec<Resource>,
+    pub moderator: bool,
+}
+
+#[derive(Template)]
+#[template(path = "pages/workspace/resource.html")]
+pub struct Draft {
+    pub resource: Resource,
+    pub versions: Vec<Version>,
+    pub csrf: String,
+}
+
+#[derive(Template)]
+#[template(path = "pages/administration/moderation.html")]
+pub struct Queue {
+    pub resources: Vec<ReviewItem>,
+    pub csrf: String,
+}
+
+#[derive(Template)]
+#[template(path = "pages/marketplace/catalog.html")]
+pub struct Catalog {
+    pub resources: Vec<Resource>,
+}
+
+#[derive(Template)]
+#[template(path = "pages/marketplace/resource.html")]
+pub struct Published {
+    pub resource: Resource,
+}
+
+pub enum AppError {
+    SignIn,
+    NotFound,
+    Csrf,
+    Credentials,
+    Conflict,
+    Invalid(&'static str),
+    InvalidConfirmation,
+    Busy,
+    Store,
+    Mailbox,
+    Forbidden,
+    TooLarge,
+    UploadTimeout,
+    PublicationConflict,
+    Quota,
+    Archive,
+    CommitUnknown,
+}
+
+impl From<IdentityError> for AppError {
+    fn from(error: IdentityError) -> Self {
+        match error {
+            IdentityError::Invalid(message) => Self::Invalid(message),
+            IdentityError::Conflict => Self::Conflict,
+            IdentityError::Credentials => Self::Credentials,
+            IdentityError::InvalidConfirmation => Self::InvalidConfirmation,
+            IdentityError::SessionExpired => Self::SignIn,
+            IdentityError::SessionMissing => Self::NotFound,
+            IdentityError::Busy => Self::Busy,
+            IdentityError::Store(_) | IdentityError::Crypto => Self::Store,
+        }
+    }
+}
+
+impl From<MarketError> for AppError {
+    fn from(error: MarketError) -> Self {
+        match error {
+            MarketError::Invalid(message) => Self::Invalid(message),
+            MarketError::NotFound => Self::NotFound,
+            MarketError::Forbidden => Self::Forbidden,
+            MarketError::Conflict => Self::PublicationConflict,
+            MarketError::Quota => Self::Quota,
+            MarketError::CapacityUnavailable | MarketError::Database(_) => Self::Store,
+        }
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            Self::SignIn => return Redirect::to("/login").into_response(),
+            Self::NotFound => (StatusCode::NOT_FOUND, "Страница или запись не найдена."),
+            Self::Csrf => (
+                StatusCode::FORBIDDEN,
+                "Обновите страницу и повторите действие.",
+            ),
+            Self::Credentials => (StatusCode::UNAUTHORIZED, "Логин или пароль неверен."),
+            Self::Conflict => (
+                StatusCode::CONFLICT,
+                "Аккаунт с такими данными создать не удалось. Попробуйте войти или используйте другие данные.",
+            ),
+            Self::Invalid(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
+            Self::InvalidConfirmation => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Ссылка истекла или уже использована. Войдите, чтобы запросить новую ссылку для неподтверждённого аккаунта.",
+            ),
+            Self::Busy => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Слишком много одновременных запросов. Повторите через несколько секунд.",
+            ),
+            Self::Store => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Данные временно недоступны. Проверьте подключение PostgreSQL.",
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "Для операции нужны права модерации. Собственную версию одобрять нельзя.",
+            ),
+            Self::TooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "ZIP не должен превышать 16 МиБ.",
+            ),
+            Self::UploadTimeout => (
+                StatusCode::REQUEST_TIMEOUT,
+                "Загрузка заняла больше 60 секунд. Попробуйте ещё раз.",
+            ),
+            Self::PublicationConflict => (
+                StatusCode::CONFLICT,
+                "Состояние версии изменилось или уже есть версия на проверке.",
+            ),
+            Self::Quota => (
+                StatusCode::CONFLICT,
+                "Недостаточно места для загрузки. Обратитесь к администратору хранилища.",
+            ),
+            Self::CommitUnknown => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Подтверждение загрузки не получено. Обновите список версий перед повторной отправкой.",
+            ),
+            Self::Archive => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Файл временно недоступен. Проверьте приватное хранилище.",
+            ),
+            Self::Mailbox => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Не удалось записать письмо в локальный ящик. Проверьте доступ к каталогу и повторите.",
+            ),
+        };
+        let mut response = render(status, Problem { message });
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            response.headers_mut().insert(
+                axum::http::header::RETRY_AFTER,
+                axum::http::HeaderValue::from_static("2"),
+            );
+        }
+        response
+    }
+}
+
+pub fn render(status: StatusCode, template: impl Template) -> Response {
+    match template.render() {
+        Ok(markup) => (status, Html(markup)).into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Не удалось открыть страницу.",
+        )
+            .into_response(),
+    }
+}

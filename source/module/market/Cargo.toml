@@ -1,0 +1,9 @@
+[package]
+name = "nexus-market"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+sqlx = { workspace = true, features = ["derive"] }
+uuid.workspace = true

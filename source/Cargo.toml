@@ -4,10 +4,44 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[workspace]
+members = ["module/people", "module/market"]
+resolver = "3"
+
+[workspace.dependencies]
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "uuid"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+
 [[bin]]
 name = "nexus-hub"
 path = "server/main.rs"
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+httpdate = "1"
+askama = { version = "0.14", default-features = false, features = ["config", "derive", "std"] }
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "multipart", "query", "tokio"] }
+nexus-people = { path = "module/people" }
+nexus-market = { path = "module/market" }
+sha2 = "0.10"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+sqlx = { workspace = true, features = ["migrate", "macros"] }
+subtle = "2"
+tokio.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

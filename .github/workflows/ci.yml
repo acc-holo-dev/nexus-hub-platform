@@ -8,28 +8,76 @@ permissions:
   contents: read
 
 jobs:
-  native-startup:
-    runs-on: ubuntu-latest
+  architecture:
+    name: Release registry and offline navigation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Rust checks
+      - name: Validate release contracts
+        run: python3 doc/release-architecture/verify.py doc/release-architecture
+      - name: Exercise the offline map at 380 and 1280 pixels
+        working-directory: doc/release-architecture
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nav"
+          "$RUNNER_TEMP/nav/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/nav/bin/python" nav-test.py NEXUS-HUB-Release-Registry-1.0.json "$(command -v google-chrome)"
+
+  native-startup:
+    name: Native scenario · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Rust checks and build
         working-directory: source
         run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets -- -D warnings
-      - name: Verify the empty page
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo build --locked
+      - name: Real ClamAV with disposable signatures
+        if: runner.os == 'Linux'
         run: |
-          cargo build --manifest-path source/Cargo.toml --locked
-          ./startup.sh > hub-ci.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; cat hub-ci.log' EXIT
-          status=$(curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 4 --fail --silent --show-error --output hub-body --write-out '%{http_code}' http://127.0.0.1:8080/)
-          test "$status" = 200
-          test ! -s hub-body
-  windows-build:
-    runs-on: windows-latest
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          python3 source/tests/real_clamd.py
+      - name: Native PostgreSQL scenario on Linux
+        if: runner.os == 'Linux'
+        run: |
+          python3 source/tests/native_accounts.py "$(pg_config --bindir)"
+          export NEXUS_TEST_VOLUME="$(mktemp -d)"
+          sudo mount -t tmpfs -o size=8M,mode=700,uid="$(id -u)" tmpfs "$NEXUS_TEST_VOLUME"
+          trap 'sudo umount "$NEXUS_TEST_VOLUME"' EXIT
+          python3 source/tests/native_publication.py "$(pg_config --bindir)"
+          python3 source/tests/native_recovery.py "$(pg_config --bindir)"
+      - name: Native PostgreSQL scenario on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          if (-not $env:PGBIN) { throw 'PostgreSQL binaries not found (PGBIN)' }
+          python source/tests/native_accounts.py "$env:PGBIN"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python source/tests/native_publication.py "$env:PGBIN"
+
+  official-signatures:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Verify Windows launcher and build
-        shell: cmd
-        run: startup.cmd --help
+      - name: Load official databases using FreshClam
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service
+          sudo freshclam --stdout
+          ls -lh /var/lib/clamav
+      - name: Check official signatures through the application
+        run: |
+          (cd source && cargo build --locked)
+          TZ=UTC python3 source/tests/official_clamd.py

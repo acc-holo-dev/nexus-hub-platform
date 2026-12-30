@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS HUB · Release Architecture 1.0</title>
+<style>
+:root {
+  color-scheme: light;
+  --canvas: #f5f6f7;
+  --surface: #fff;
+  --text: #19212c;
+  --muted: #4f5c69;
+  --border: #d6dbe0;
+  --accent: #20544e;
+  --selection: #e6efec;
+  --code: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--canvas); }
+button, select, input { font: inherit; color: inherit; }
+button, select { cursor: pointer; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid #16675b;
+  outline-offset: 2px;
+}
+[hidden] { display: none !important; }
+.wrap { width: min(1540px, 100%); margin: auto; padding: 0 clamp(16px, 3vw, 44px); }
+header { background: #19242d; color: #fff; padding: 28px 0 24px; }
+.brand { color: #bdc9cd; letter-spacing: .13em; font-weight: 650; font-size: .79rem; }
+h1 { margin: 5px 0 4px; font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.2; letter-spacing: -.032em; }
+#summary { color: #d7dfe1; margin: 0; font-size: .88rem; }
+main { padding-top: 20px !important; }
+nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+nav button, .control {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 11px;
+}
+nav button[aria-pressed="true"] { color: white; border-color: var(--accent); background: var(--accent); }
+nav button:hover:not([aria-pressed="true"]), .control:hover { background: var(--selection); }
+.grid { display: grid; grid-template-columns: minmax(290px, .75fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+aside, article { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+aside { position: sticky; top: 8px; }
+.filter { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 13px 13px 9px; }
+select, input { border: 1px solid var(--border); border-radius: 5px; background: var(--surface); min-width: 0; width: 100%; padding: 6px 8px; }
+#query, #direction { grid-column: 1 / -1; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 13px 8px; align-items: center; }
+.actions button { font-size: .81rem; }
+#count { flex: 1 0 auto; color: var(--muted); font-size: .8rem; }
+#results { border-top: 1px solid var(--border); height: min(67vh, 705px); min-height: 255px; overflow: auto; padding: 5px 8px 8px; }
+.tree button, summary { overflow-wrap: anywhere; min-width: 0; }
+.tree button {
+  display: block; width: 100%; background: transparent; border: 0;
+  border-radius: 4px; text-align: left; padding: 5px 8px; font: .85rem/1.42 var(--code);
+}
+.tree button:hover, summary:hover { background: #f2f5f4; }
+.tree button[aria-current="true"] { background: var(--selection); color: #164741; font-weight: 650; }
+.tree summary { cursor: pointer; padding: 5px 7px; color: #354451; font: 650 .85rem/1.44 var(--code); border-radius: 4px; }
+.tree .subtree { margin-left: 12px; border-left: 1px solid #e1e6e9; padding-left: 4px; }
+.list-key { display: inline-block; color: var(--muted); font-size: .76rem; margin-right: .55rem; }
+article { padding: clamp(14px, 2.4vw, 28px); overflow-wrap: anywhere; min-height: 280px; }
+#detail:focus { outline: none; }
+#detail:focus-visible { outline: 2px solid #16675b; outline-offset: -2px; }
+h2 { font-size: clamp(1.18rem, 2.1vw, 1.56rem); margin: 6px 0 8px; line-height: 1.28; }
+h2.path, code { font-family: var(--code); }
+h2.path { letter-spacing: -.018em; }
+p { margin: 8px 0 14px; max-width: 85ch; }
+h3 { font-size: 1.02rem; margin: 24px 0 7px; }
+.meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tag { background: #edf0f2; color: #364453; font-size: .77rem; padding: 3px 7px; border-radius: 4px; }
+.tag.projected { background: var(--selection); color: #17473f; }
+.tag.removed { background: #f7edea; color: #704137; }
+.muted { color: var(--muted); font-size: .87rem; }
+dl { margin: 12px 0 18px; display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr); gap: 0 12px; }
+dt, dd { border-bottom: 1px solid #edf0f2; margin: 0; padding: 5px 0; }
+dt { color: var(--muted); font-size: .86rem; }
+dd { font-size: .9rem; white-space: pre-line; }
+.cards { list-style: none; padding: 0; margin: 0; }
+.cards li { border-top: 1px solid #e5eaec; padding: 8px 0; }
+.cards p { margin: 4px 0 0; font-size: .85rem; }
+.link { font: .84rem/1.45 var(--code); background: transparent; color: var(--accent); border: 0; padding: 2px 0; text-align: left; overflow-wrap: anywhere; }
+.link:hover { text-decoration: underline; }
+.legend { display: flex; gap: 12px; justify-content: space-between; flex-wrap: wrap; padding: 16px 0; color: var(--muted); font-size: .84rem; }
+.empty { padding: 10px 8px; color: var(--muted); }
+.file-subtle { color: var(--muted); }
+.small-group { margin: 14px 0; }
+.small-group summary { color: var(--accent); cursor: pointer; }
+@media (max-width: 800px) {
+  header { padding: 20px 0; }
+  aside { position: static; }
+  .grid { grid-template-columns: 1fr; }
+  #results { height: min(35vh, 270px); min-height: 160px; }
+  dl { grid-template-columns: 105px minmax(0, 1fr); }
+}
+.flow { padding: 0; list-style: none; counter-reset: item; }
+.flow li { counter-increment: item; position: relative; padding: 0 0 14px 42px; }
+.flow li::before { content: counter(item,decimal-leading-zero); font: 600 .8rem/28px var(--code); text-align: center; position:absolute; left:0; width:28px; border-radius:50%; color:var(--accent); background:var(--selection); }
+.flow li:not(:last-child)::after { content:""; position:absolute; top:29px; left:13px; bottom:1px; border-left:2px solid var(--selection); }
+.flow p { margin: 3px 0; }
+#results .tree-row { padding-block: 7px; }
+@media print {
+  nav, aside, .legend, .control { display: none !important; }
+  .grid { display: block; }
+  header { color: #000; background: #fff; }
+  #summary, .brand { color: #333; }
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand">NEXUS HUB</div>
+  <h1>Release Architecture 1.0</h1>
+  <p id="summary"></p>
+</div></header>
+<main class="wrap">
+  <nav aria-label="Разделы карты">
+    <button type="button" id="target" aria-pressed="true">Релизное дерево</button>
+    <button type="button" id="main" aria-pressed="false">Снимок main</button>
+    <button type="button" id="diff" aria-pressed="false">Изменения путей</button>
+    <button type="button" id="packages" aria-pressed="false">Пакеты</button>
+    <button type="button" id="requirements" aria-pressed="false">Требования</button>
+    <button type="button" id="finance" aria-pressed="false">Финансы · 1.0</button>
+  </nav>
+  <div class="grid">
+    <aside aria-label="Поиск и дерево">
+      <div class="filter">
+        <input id="query" type="search" placeholder="Поиск по пути, ID или описанию" aria-label="Поиск">
+        <select id="package" aria-label="Пакет"></select>
+        <select id="status" aria-label="Статус пути"></select>
+        <select id="stage" aria-label="Этап"></select>
+        <select id="direction" aria-label="Направление"></select>
+      </div>
+      <div class="actions">
+        <span id="count" aria-live="polite"></span>
+        <button id="expand" class="control" type="button">Раскрыть</button>
+        <button id="collapse" class="control" type="button">Свернуть</button>
+      </div>
+      <div id="results" class="tree"></div>
+    </aside>
+    <article id="detail" tabindex="-1" aria-label="Карточка выбранной записи"></article>
+  </div>
+  <footer class="legend">
+    <span>Клавиша <kbd>/</kbd> — поиск. Стрелки в дереве — переход по видимым строкам.</span>
+    <a id="source" rel="noreferrer">Снимок GitHub</a>
+  </footer>
+  <noscript>Для поиска и переходов требуется включить JavaScript. Структура доступна в приложенном JSON.</noscript>
+</main>
+<script type="application/json" id="model">__DATA__</script>
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const model = JSON.parse(byId("model").textContent);
+const files = model.files || {};
+const packageDependencies = model.packageDependencies || {};
+const manifests = model.manifests || {};
+const directions = model.directions || {};
+const mainPaths = (model.mainPaths || []).map(x => typeof x === "string" ? x : x.path);
+const repository = model.repository || model.repo;
+const hash = model.sha || model.snapshotSha;
+const results = byId("results");
+const detail = byId("detail");
+const search = byId("query");
+const filters = Object.fromEntries(["package","status","stage","direction"].map(key => [key, byId(key)]));
+
+const modes = ["target", "main", "diff", "packages", "requirements"];
+if (model.finance) modes.push("finance");
+else byId("finance").hidden = true;
+const roles = new Intl.Collator("ru", {numeric: true});
+const fileIds = Object.keys(files).sort((a, b) => roles.compare(files[a].path, files[b].path));
+const pathIndex = new Map(fileIds.map(id => [files[id].path, id]));
+const previousIndex = new Map(fileIds.filter(id => files[id].previousPath).map(id => [files[id].previousPath, id]));
+const fileStatuses = {
+  existing: "Путь сохранён", retained: "Путь сохранён", unchanged: "Путь сохранён", carried: "Путь сохранён",
+  modified: "Путь сохранён", keep: "Путь сохранён", move: "Перенос", moved: "Перенос",
+  rename: "Перенос", renamed: "Перенос", new: "Новый", added: "Новый",
+  remove: "Исключён", removed: "Исключён", retired: "Исключён", deleted: "Исключён"
+};
+const relationNames = {
+  package: "Зависимость пакета", import: "Импорт", rust_import: "Импорт Rust", call: "Вызов",
+  invokes: "Вызов", includes: "Подключение", include: "Подключение", template: "Шаблон",
+  render: "Рендеринг", data: "Данные", config: "Конфигурация", event: "Событие", emits: "Публикация события",
+  read: "Чтение", write: "Запись", test: "Проверка", tests: "Проверка", artifact: "Артефакт",
+  migration: "Миграция", docs: "Документация", documentation: "Документация",
+  contract: "Контракт", uses: "Использование", related: "Совместная проверка"
+};
+const fmt = value => {
+  if (value === undefined || value === null || value === "") return "";
+  if (Array.isArray(value)) return value.map(fmt).filter(Boolean).join(" · ");
+  if (typeof value === "object") return Object.entries(value).map(([key, item]) => key + " — " + fmt(item)).join("\n");
+  return String(value);
+};
+const canonicalFileId = key => Object.hasOwn(files, key) ? key : pathIndex.get(key);
+const fetchLinks = id => {
+  const item = files[id];
+  const edges = Array.isArray(item.links) ? item.links : [];
+  if (edges.length) return edges.map(link => ({...link, from: id, to: canonicalFileId(link.to) || link.to}));
+  return (item.related || []).map(to => ({from: id, to: canonicalFileId(to) || to, kind: "related"}));
+};
+const outgoing = Object.fromEntries(fileIds.map(id => [id, fetchLinks(id)]));
+const incoming = Object.fromEntries(fileIds.map(id => [id, []]));
+for (const links of Object.values(outgoing)) {
+  for (const edge of links) if (Object.hasOwn(incoming, edge.to)) incoming[edge.to].push(edge);
+}
+const requirementsForFile = Object.fromEntries(fileIds.map(id => [id, []]));
+const requirementFiles = Object.fromEntries(Object.entries(directions).map(([key, requirement]) => [
+  key, [...new Set((requirement.entries || []).map(canonicalFileId).filter(Boolean))]
+]));
+for (const [key, refs] of Object.entries(requirementFiles)) {
+  for (const id of refs) requirementsForFile[id].push(key);
+}
+const mainSet = new Set(mainPaths);
+const changes = [
+  ...fileIds.filter(id => {
+    const item = files[id];
+    return !!item.previousPath || !mainSet.has(item.path);
+  }).map(id => ({key: id, path: files[id].path, display: files[id].previousPath ? "Перенос" : "Добавление"})),
+  ...mainPaths.filter(path => !pathIndex.has(path) && !previousIndex.has(path))
+    .map(path => ({key: path, path, display: "Исключение"}))
+].sort((a,b) => roles.compare(a.path,b.path));
+
+let mode = "target";
+let selected = canonicalFileId(model.startFile) || pathIndex.get("source/Cargo.toml") || fileIds[0] || "";
+let visible = [];
+let openFolders = new Set();
+const historyStack = [];
+
+function element(root, name, label, className = "") {
+  const node = document.createElement(name);
+  if (label !== undefined && label !== null) node.textContent = String(label);
+  if (className) node.className = className;
+  root.appendChild(node);
+  return node;
+}
+function button(root, label, callback, className = "link") {
+  const node = element(root, "button", label, className);
+  node.type = "button";
+  node.addEventListener("click", callback);
+  return node;
+}
+function options(control, generic, rows) {
+  control.add(new Option(generic, ""));
+  for (const [value, label] of rows) control.add(new Option(label, value));
+}
+function state() {
+  return [mode, selected, search.value, Object.fromEntries(Object.entries(filters).map(([key,input]) => [key,input.value]))];
+}
+function readUrl() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (modes.includes(params.get("view"))) mode = params.get("view");
+  if (params.get("item")) selected = params.get("item");
+}
+function syncUrl() {
+  const params = new URLSearchParams({view: mode});
+  if (selected) params.set("item", selected);
+  const target = "#" + params.toString();
+  if (location.hash === target) return;
+  try { history.replaceState(null, "", target); } catch { location.hash = target; }
+}
+function go(nextMode, key, preserveFilters = false, focusDetail = false) {
+  historyStack.push(state());
+  if (historyStack.length > 100) historyStack.shift();
+  mode = nextMode;
+  selected = key;
+  if (!preserveFilters) {
+    search.value = "";
+    for (const input of Object.values(filters)) input.value = "";
+  }
+  render();
+  if (focusDetail) detail.focus();
+}
+function back() {
+  const previous = historyStack.pop();
+  if (!previous) return;
+  [mode, selected, search.value] = previous;
+  for (const [key,value] of Object.entries(previous[3])) filters[key].value = value;
+  render();
+  detail.focus();
+}
+function refs(root, key, label) {
+  const id = canonicalFileId(key);
+  if (id) return button(root, label || files[id].path, () => go("target", id, false, true));
+  return element(root, "code", label || key || "—", "file-subtle");
+}
+function setControls() {
+  for (const key of modes) byId(key).setAttribute("aria-pressed", String(key === mode));
+  for (const [key, input] of Object.entries(filters)) input.hidden = mode !== "target" && !(mode === "diff" && key === "status");
+  byId("expand").hidden = !["target", "main", "diff"].includes(mode);
+  byId("collapse").hidden = byId("expand").hidden;
+  search.placeholder = mode === "requirements" ? "ID или название требования" : "Поиск по пути, ID или описанию";
+}
+function records() {
+  const query = search.value.toLocaleLowerCase("ru").trim().split(/\s+/).filter(Boolean);
+  const matches = data => {
+    const text = data.join(" ").toLocaleLowerCase("ru");
+    return query.every(word => text.includes(word));
+  };
+  if (mode === "finance") return financeIndex().filter(row => matches([row.path,...row.terms]));
+  if (mode === "packages") return Object.keys(manifests).sort(roles.compare).filter(key => matches([key, files[canonicalFileId(manifests[key])]?.path])).map(key => ({key,path:key}));
+  if (mode === "requirements") return Object.keys(directions).sort(roles.compare).filter(key => matches([key, directions[key].name, directions[key].title, fmt(directions[key].scope)])).map(key => ({key, path:key + " · " + (directions[key].name || directions[key].title || key)}));
+  if (mode === "main") return [...mainPaths].sort(roles.compare).filter(path => matches([path])).map(path => ({key:path,path}));
+  if (mode === "diff") {
+    return changes.filter(row => {
+      const file = files[row.key];
+      const category = !file ? "Исключён" : file.previousPath ? "Перенос" : "Новый";
+      return (!filters.status.value || filters.status.value === category) && matches([row.key, row.path, row.display, file?.previousPath, file?.purpose]);
+    });
+  }
+  return fileIds.filter(key => {
+    const file = files[key];
+    return (!filters.direction.value || requirementsForFile[key].includes(filters.direction.value))
+      && (!filters.package.value || fmt(file.package) === filters.package.value)
+      && (!filters.stage.value || fmt(file.stage) === filters.stage.value)
+      && (!filters.status.value || statusOf(file) === filters.status.value)
+      && matches([key, file.path, file.purpose, file.owner, fmt(file.symbols), fmt(file.tables), file.previousPath]);
+  }).map(key => ({key, path: files[key].path}));
+}
+function statusOf(file) {
+  return fileStatuses[file.pathStatus] || fileStatuses[file.status] || (file.previousPath ? "Перенос" : mainSet.has(file.path) ? "Путь сохранён" : "Новый");
+}
+function selectedPath() {
+  return files[selected] && ["target", "diff"].includes(mode) ? files[selected].path : selected;
+}
+function drawList() {
+  results.replaceChildren();
+  if (!visible.length) {
+    element(results, "p", "Совпадений нет.", "empty");
+    return;
+  }
+  const expandedForSearch = search.value.trim() || Object.values(filters).some(input => !input.hidden && input.value);
+  const selectedFile = selectedPath();
+  const trie = {folders: new Map(), leaves: []};
+  for (const row of visible) {
+    const parts = ["packages", "requirements", "finance"].includes(mode) ? [row.path] : row.path.split("/");
+    let folder = trie;
+    for (const name of parts.slice(0, -1)) {
+      if (!folder.folders.has(name)) folder.folders.set(name, {folders: new Map(), leaves: []});
+      folder = folder.folders.get(name);
+    }
+    folder.leaves.push({...row, name: parts.at(-1)});
+  }
+  function draw(root, branch, prefix) {
+    for (const [name, folder] of branch.folders) {
+      const path = prefix + name + "/";
+      const item = element(root, "details");
+      item.open = Boolean(expandedForSearch) || openFolders.has(path);
+      item.dataset.folder = path;
+      element(item, "summary", name + "/");
+      const content = element(item, "div", null, "subtree");
+      draw(content, folder, path);
+    }
+    for (const row of branch.leaves) {
+      const control = button(root, null, () => go(mode, row.key, true, true), "tree-row");
+      control.title = row.path;
+      control.dataset.key = row.key;
+      if (row.key === selected) control.setAttribute("aria-current", "true");
+      if (row.display) element(control, "span", row.display, "list-key");
+      element(control, "span", row.name);
+    }
+  }
+  if (selectedFile && !expandedForSearch) {
+    const parents = selectedFile.split("/").slice(0, -1);
+    for (let i = 1; i <= parents.length; i++) openFolders.add(parents.slice(0, i).join("/") + "/");
+  }
+  draw(results, trie, "");
+  const current = results.querySelector('[aria-current="true"]');
+  if (current) {
+    const viewport = results.getBoundingClientRect();
+    const row = current.getBoundingClientRect();
+    if (row.top < viewport.top || row.bottom > viewport.bottom) results.scrollTop += row.top - viewport.top - 8;
+  }
+}
+function fields(rows) {
+  const items = rows.map(([label, value]) => [label, fmt(value)]).filter(([, value]) => value);
+  if (!items.length) return;
+  const list = element(detail, "dl");
+  for (const [label, value] of items) {
+    element(list, "dt", label);
+    element(list, "dd", value);
+  }
+}
+function renderLinks(title, links, backlink = false) {
+  element(detail, "h3", title + " · " + links.length);
+  if (!links.length) {
+    element(detail, "p", "Связей этого типа нет.", "muted");
+    return;
+  }
+  const list = element(detail, "ul", null, "cards");
+  for (const edge of links) {
+    const row = element(list, "li");
+    const id = backlink ? edge.from : edge.to;
+    refs(row, id);
+    const kind = relationNames[edge.kind] || edge.kind;
+    const action = edge.action || edge.symbol_or_action || edge.symbol;
+    element(row, "p", [kind, fmt(action)].filter(Boolean).join(" — "), "muted");
+    if (edge.condition) element(row, "p", "Условие — " + fmt(edge.condition), "muted");
+    if (edge.failure) element(row, "p", "При отказе — " + fmt(edge.failure), "muted");
+  }
+}
+const finance = model.finance;
+const steps = finance?.steps || [];
+const stageIds = step => [...step.flow, ...step.related];
+const routesFor = path => (model.routes || []).filter(r => r.file === path).flatMap(r => r.operationPolicies || []);
+function financeIndex() {
+  const rows = steps.map(step => ({
+    key: String(step.issue), path: "#" + step.issue + " · " + step.name,
+    terms: [step.result, step.failure, ...stageIds(step).flatMap(id => [
+      id, files[id].path, ...files[id].tables, ...routesFor(files[id].path).map(r => r.route)
+    ])]
+  }));
+  rows.push({key:"later", path:"Дальнейшее развитие", terms: finance.later.map(id => files[id].path)});
+  return rows;
+}
+function financeFiles(ids, numbered) {
+  const list = element(detail, numbered ? "ol" : "ul", null, numbered ? "flow" : "cards");
+  for (const id of ids) {
+    const row = element(list, "li");
+    refs(row, id);
+    element(row, "p", files[id].purpose, "muted");
+  }
+}
+function drawFinance(key) {
+  const index = steps.findIndex(step => String(step.issue) === key);
+  const step = steps[index];
+  element(detail, "p", "Этап 3 · Тестовый контур · База dev " + finance.base.slice(0,8), "muted");
+  if (!step) {
+    element(detail, "h2", "После первой демонстрации");
+    element(detail, "p", "Дополнительные контракты. Реальные расчёты требуют отдельного допуска.");
+    financeFiles(finance.later, false);
+    return;
+  }
+  element(detail, "h2", step.name);
+  const link = element(detail, "a", "Задача #" + step.issue + " на GitHub");
+  link.href = "https://github.com/acc-holo-dev/nexus-hub-platform/issues/" + step.issue;
+  link.rel = "noreferrer";
+  link.target = "_blank";
+  fields([["Результат",step.result],["Проверка отказа",step.failure],["Зависит от", index ? "#" + steps[index-1].issue : "Архитектура #26"]]);
+  element(detail,"h3","Путь операции");
+  financeFiles(step.flow,true);
+  const tables = new Set(stageIds(step).flatMap(id => files[id].tables));
+  const routes = stageIds(step).flatMap(id => routesFor(files[id].path));
+  for (const [label, items] of [["Связанные HTTP-контракты",routes],["Данные",Array.from(tables)],["Связанные файлы и проверки",step.related]]) {
+    if (!items.length) continue;
+    const block = element(detail, "details", null, "small-group");
+    element(block,"summary",label + " · " + items.length);
+    for (const item of items) {
+      if (typeof item !== "string") {
+        element(block,"code",item.route);
+        element(block,"p",item.permission + " · " + item.condition,"muted");
+      } else if (model.dataDictionary[item]) {
+        const table = model.dataDictionary[item];
+        const node = element(block,"details",null,"small-group");
+        element(node,"summary",item);
+        refs(node,table.writeOwner);
+        element(node,"p",table.columns.join(", "));
+        element(node,"p",table.keys.join(" · "),"muted");
+        element(node,"p",(table.constraints || []).join(" · "));
+      } else refs(element(block,"div"),item);
+    }
+  }
+  element(detail,"p","Связанные контракты показывают весь целевой модуль. Объём задачи определяет её приёмка.","muted");
+  if (index + 1 < steps.length) button(detail,"Далее · " + steps[index+1].name, () => go("finance",String(steps[index+1].issue),false,true),"control");
+}
+function renderFile(id) {
+  const file = files[id];
+  element(detail, "h2", file.path, "path");
+  if (file.purpose) element(detail, "p", file.purpose);
+  const relatedSteps = steps.filter(s => stageIds(s).includes(id));
+  if (relatedSteps.length || finance?.later.includes(id)) {
+    const status = finance.existing.includes(id) ? "Существующая точка интеграции" : "Целевой контракт";
+    element(detail,"p",status + " · Финансы пока в проекте","muted");
+    for (const step of relatedSteps) button(element(detail,"div"), "#" + step.issue + " · "+ step.name, () => go("finance",String(step.issue),false,true));
+    if (finance.later.includes(id)) button(detail,"Дальнейшее развитие",() => go("finance","later",false,true));
+  }
+  fields([["HTTP",routesFor(file.path).map(op => op.route).join("\n")]]);
+  fields([
+    ["Пакет", file.package], ["Область", file.module || file.area], ["Ответственность", file.owner],
+    ["Тип файла", file.type || file.kind], ["Этап", file.stage], ["Публичные точки", file.symbols || file.entryPoints],
+    ["Вход", file.input || file.inputs], ["Выход", file.output || file.outputs], ["Состояние", file.state],
+    ["Инвариант", file.invariant], ["При отказе", file.failure],
+    ["Ошибки", file.errors], ["Данные", file.tables], ["Доступ", file.permissions || file.rights],
+    ["Настройки", file.config || file.configuration], ["Проверки", file.checks || file.tests]
+  ]);
+  if (file.previousPath || mainSet.has(file.path)) {
+    const previousPath = file.previousPath || file.path;
+    button(detail, "Открыть в снимке main · " + previousPath, () => go("main", previousPath, false, true));
+  }
+  const requirements = requirementsForFile[id] || [];
+  if (requirements.length) {
+    element(detail, "h3", "Требования");
+    const list = element(detail, "ul", null, "cards");
+    for (const key of requirements) button(element(list, "li"), key + " · " + (directions[key].name || directions[key].title || key), () => go("requirements", key, false, true));
+  }
+  renderLinks("Исходящие связи", outgoing[id]);
+  renderLinks("Входящие связи", incoming[id], true);
+}
+function renderMain(path, isDiff = false) {
+  element(detail, "h2", path, "path");
+  const proposed = pathIndex.get(path) || previousIndex.get(path);
+  if (!proposed || isDiff) {
+    element(detail, "p", "Путь виден в проверенном снимке main и отсутствует в проектируемом релизе.");
+    return;
+  }
+  const updated = files[proposed].path;
+  const message = updated === path ? "Путь сохранён в релизном дереве." : "Целевой путь перенесён.";
+  element(detail, "p", message);
+  refs(detail, proposed);
+}
+function renderPackage(name) {
+  element(detail, "h2", name, "path");
+  refs(detail, manifests[name], files[canonicalFileId(manifests[name])]?.path || "Манифест");
+  const deps = packageDependencies[name] || [];
+  const users = Object.keys(packageDependencies).filter(key => packageDependencies[key].includes(name)).sort(roles.compare);
+  for (const [title, items] of [["Прямые зависимости", deps], ["Используется пакетами", users]]) {
+    element(detail, "h3", title + " · " + items.length);
+    const list = element(detail, "ul", null, "cards");
+    for (const key of items) button(element(list, "li"), key, () => go("packages", key, false, true));
+  }
+  const areas = Object.entries(model.areas || {}).filter(([, item]) => item.package === name);
+  if (areas.length) {
+    element(detail, "h3", "Функциональные области");
+    const list = element(detail, "ul", null, "cards");
+    for (const [key,item] of areas) refs(element(list,"li"), item.entry, key + " · " + (files[canonicalFileId(item.entry)]?.path || item.entry));
+  }
+  const owned = fileIds.filter(id => files[id].package === name);
+  element(detail, "h3", "Файлы пакета · " + owned.length);
+  if (owned.length) button(detail, "Открыть дерево пакета", () => {
+    go("target", owned[0]);
+    filters.package.value = name;
+    render();
+  });
+}
+function renderRequirement(key) {
+  const requirement = directions[key];
+  element(detail, "h2", requirement.name || requirement.title || key);
+  if (requirement.scope === "future") element(detail, "p", "Область последующего расширения.", "muted");
+  if (requirement.description || requirement.purpose) element(detail, "p", requirement.description || requirement.purpose);
+  fields([
+    ["Пользовательские сценарии", requirement.scenarios], ["Маршруты", requirement.routes],
+    ["Приёмка", requirement.acceptance], ["Этап", requirement.stage]
+  ]);
+  const ids = requirementFiles[key] || [];
+  element(detail, "h3", "Точки входа и проверки · " + ids.length);
+  const list = element(detail, "ul", null, "cards");
+  for (const id of ids) refs(element(list, "li"), id);
+}
+function drawDetails() {
+  detail.replaceChildren();
+  const meta = element(detail, "div", null, "meta");
+  if (historyStack.length) button(meta, "← Назад", back, "control");
+  if (!selected) {
+    element(detail, "h2", "Совпадений нет");
+    button(detail, "Сбросить фильтры", () => {
+      search.value = "";
+      for (const input of Object.values(filters)) input.value = "";
+      render();
+      search.focus();
+    }, "control");
+    return;
+  }
+  if (["target", "diff"].includes(mode) && Object.hasOwn(files, selected)) {
+    element(meta, "span", selected, "tag");
+    element(meta, "span", statusOf(files[selected]), "tag projected");
+    renderFile(selected);
+  } else if (mode === "main" || mode === "diff") {
+    element(meta, "span", mode === "main" ? "main" : "Исключён из релизного дерева", mode === "main" ? "tag" : "tag removed");
+    renderMain(selected, mode === "diff");
+  } else if (mode === "finance") {
+    drawFinance(selected);
+  } else if (mode === "packages") {
+    renderPackage(selected);
+  } else {
+    element(meta, "span", selected, "tag");
+    renderRequirement(selected);
+  }
+}
+function render() {
+  setControls();
+  visible = records();
+  if (!visible.some(row => row.key === selected)) selected = visible[0]?.key || "";
+  byId("count").textContent = "Записей · " + visible.length.toLocaleString("ru");
+  drawList();
+  drawDetails();
+  syncUrl();
+}
+function folderStates(open) {
+  for (const folder of results.querySelectorAll("details")) {
+    if (open) openFolders.add(folder.dataset.folder);
+    else openFolders.delete(folder.dataset.folder);
+    folder.open = open;
+  }
+}
+results.addEventListener("toggle", event => {
+  if (event.target.tagName !== "DETAILS") return;
+  const folder = event.target.dataset.folder;
+  if (event.target.open) openFolders.add(folder);
+  else openFolders.delete(folder);
+}, true);
+results.addEventListener("keydown", event => {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const buttons = Array.from(results.querySelectorAll("summary, button"))
+    .filter(node => node.getClientRects().length > 0);
+  const index = buttons.indexOf(event.target);
+  if (index < 0) return;
+  const next = event.key === "Home" ? 0
+    : event.key === "End" ? buttons.length - 1
+    : Math.max(0, Math.min(buttons.length - 1, index + (event.key === "ArrowUp" ? -1 : 1)));
+  event.preventDefault();
+  buttons[next]?.focus();
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+  event.preventDefault();
+  search.focus();
+});
+search.addEventListener("keydown", event => {
+  if (event.key === "Escape" && search.value) {
+    search.value = "";
+    render();
+  }
+});
+for (const key of modes) byId(key).addEventListener("click", () => go(key, ""));
+byId("expand").addEventListener("click", () => folderStates(true));
+byId("collapse").addEventListener("click", () => folderStates(false));
+const uniqueValues = field => [...new Set(fileIds.map(id => fmt(files[id][field])).filter(Boolean))].sort(roles.compare);
+options(filters.package, "Все пакеты", uniqueValues("package").map(value => [value,value]));
+options(filters.stage, "Все этапы", uniqueValues("stage").map(value => [value,value]));
+options(filters.status, "Все статусы", ["Путь сохранён","Перенос","Новый","Исключён"].map(value => [value,value]));
+options(filters.direction, "Все требования", Object.entries(directions).sort(([a],[b]) => roles.compare(a,b)).map(([key, item]) => [key, key + " · " + (item.name || item.title || key)]));
+for (const input of Object.values(filters)) input.addEventListener("change", render);
+search.addEventListener("input", render);
+window.addEventListener("hashchange", () => {
+  search.value = "";
+  for (const input of Object.values(filters)) input.value = "";
+  readUrl();
+  render();
+});
+byId("summary").textContent = [
+  fileIds.length + " файлов в релизном дереве",
+  Object.values(outgoing).reduce((total, items) => total + items.length, 0) + " связей",
+  hash ? "main " + hash.slice(0, 8) : ""
+].filter(Boolean).join("   ·   ");
+if (repository && hash) {
+  const url = new URL(repository);
+  if (url.protocol === "https:" && url.hostname === "github.com") byId("source").href = url.href.replace(/\/$/, "") + "/tree/" + encodeURIComponent(hash);
+} else {
+  byId("source").hidden = true;
+}
+readUrl();
+render();
+</script>
+</body>
+</html>
