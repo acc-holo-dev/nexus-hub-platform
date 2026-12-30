@@ -38,6 +38,7 @@ jobs:
           sudo mount -t tmpfs -o size=8M,mode=700,uid="$(id -u)" tmpfs "$NEXUS_TEST_VOLUME"
           trap 'sudo umount "$NEXUS_TEST_VOLUME"' EXIT
           python3 source/tests/native_publication.py "$(pg_config --bindir)"
+          python3 source/tests/native_recovery.py "$(pg_config --bindir)"
       - name: Native PostgreSQL scenario on Windows
         if: runner.os == 'Windows'
         timeout-minutes: 6

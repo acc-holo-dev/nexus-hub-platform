@@ -339,7 +339,12 @@ impl Storage {
 
     pub async fn remove_unregistered(&self, id: Uuid) {
         let path = self.path(id);
-        let _ = tokio::task::spawn_blocking(move || fs::remove_file(path)).await;
+        if tokio::task::spawn_blocking(move || cleanup_failed_write(&path))
+            .await
+            .is_err()
+        {
+            eprintln!("Не удалось завершить очистку ZIP {id}. Выполните storage audit.");
+        }
     }
 
     pub async fn read(&self, reference: &Archive) -> io::Result<Vec<u8>> {
