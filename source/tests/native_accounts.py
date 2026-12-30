@@ -40,6 +40,14 @@ def sandbox_checks(worker, base):
         elapsed = time.monotonic() - started
         assert result.stdout == b"protected", (result.returncode, result.stdout, result.stderr)
         assert result.returncode != 0 and elapsed >= 9, (result.returncode, elapsed)
+        listener.setblocking(False)
+        try:
+            connection, _ = listener.accept()
+        except BlockingIOError:
+            pass
+        else:
+            connection.close()
+            raise AssertionError("Sandbox connected to the private listener")
         if not WINDOWS:
             assert result.returncode == -signal.SIGKILL, result.returncode
     print("PASS sandbox denies private read, loopback and excess memory, OS stops CPU loop", flush=True)

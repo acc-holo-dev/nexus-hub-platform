@@ -208,7 +208,10 @@ fn probe_limits() -> io::Result<()> {
     if std::fs::File::open(path).err().map(|e| e.kind()) != Some(io::ErrorKind::PermissionDenied) {
         return Err(io::Error::other("private file check"));
     }
-    if std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok() {
+    // Windows может молча отбрасывать соединение. Тайм-аут TCP не должен
+    // расходовать весь бюджет до проверки лимита CPU.
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    if std::net::TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok() {
         return Err(io::Error::other("network check"));
     }
     if Vec::<u8>::new().try_reserve_exact(MEMORY + 1).is_ok() {

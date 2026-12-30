@@ -247,8 +247,15 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
         ))?;
         let _thread = OwnedHandle::from_raw_handle(info.hThread);
         let _process = OwnedHandle::from_raw_handle(info.hProcess);
-        if WaitForSingleObject(info.hProcess, INFINITE) != WAIT_OBJECT_0 {
-            return Err(io::Error::last_os_error());
+        // Оставляем время на очистку профиля до общего тайм-аута родителя.
+        match WaitForSingleObject(info.hProcess, 25_000) {
+            WAIT_OBJECT_0 => {}
+            WAIT_TIMEOUT => {
+                check(TerminateJobObject(job.as_raw_handle(), 1))?;
+                WaitForSingleObject(info.hProcess, 1_000);
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            _ => return Err(io::Error::last_os_error()),
         }
         let mut code = 0;
         check(GetExitCodeProcess(info.hProcess, &mut code))?;
