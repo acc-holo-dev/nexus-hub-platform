@@ -19,7 +19,10 @@ fn main() {
         && let Some(mode) = args[0].to_str()
         && let Some(result) = jobs::scan::dispatch(mode)
     {
-        if result.is_err() {
+        if let Err(error) = result {
+            if mode.ends_with("-probe") {
+                eprintln!("Sandbox probe {error}");
+            }
             std::process::exit(1);
         }
         return;

@@ -188,6 +188,8 @@ fn worker(probe: bool) -> io::Result<()> {
 /// Только для нативного сценария debug. Не обрабатывает архивы и не снимает защиту.
 #[cfg(debug_assertions)]
 fn probe_limits() -> io::Result<()> {
+    use std::io::BufRead;
+
     let mut lines = io::stdin().lock().lines();
     let path = lines.next().ok_or(io::ErrorKind::UnexpectedEof)??;
     let port: u16 = lines
@@ -195,11 +197,14 @@ fn probe_limits() -> io::Result<()> {
         .ok_or(io::ErrorKind::UnexpectedEof)??
         .parse()
         .map_err(|_| io::ErrorKind::InvalidInput)?;
-    if std::fs::File::open(path).err().map(|e| e.kind()) != Some(io::ErrorKind::PermissionDenied)
-        || std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
-        || Vec::<u8>::new().try_reserve_exact(MEMORY + 1).is_ok()
-    {
-        return Err(io::Error::other("Проверка изоляции не пройдена."));
+    if std::fs::File::open(path).err().map(|e| e.kind()) != Some(io::ErrorKind::PermissionDenied) {
+        return Err(io::Error::other("private file check"));
+    }
+    if std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok() {
+        return Err(io::Error::other("network check"));
+    }
+    if Vec::<u8>::new().try_reserve_exact(MEMORY + 1).is_ok() {
+        return Err(io::Error::other("memory check"));
     }
     io::stdout().write_all(b"protected")?;
     io::stdout().flush()?;

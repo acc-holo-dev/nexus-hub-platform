@@ -239,8 +239,11 @@ pub(super) fn verify() -> io::Result<()> {
     let mut length = 0;
     let mut in_job = 0;
     unsafe {
+        let mut raw = null_mut();
+        check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw))?;
+        let token = OwnedHandle::from_raw_handle(raw);
         check(GetTokenInformation(
-            GetCurrentProcessToken(),
+            token.as_raw_handle(),
             TokenIsAppContainer,
             (&raw mut container).cast(),
             size_of_val(&container) as u32,
