@@ -253,7 +253,7 @@ def publish(port, mailbox, environment):
     backup = objects.parent / "audit-backup.zip"
     stored.rename(backup)
     orphan.write_bytes(b"orphan data")
-    extra.mkdir()
+    extra.mkdir(mode=0o700)
     try:
         output = run(audit, cwd=ROOT, env=environment)
         assert b"missing=1 orphan=1 size_mismatch=0 unexpected=1" in output

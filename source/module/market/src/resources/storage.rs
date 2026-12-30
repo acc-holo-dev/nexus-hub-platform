@@ -67,12 +67,11 @@ impl Resources {
         if found != Some(true) {
             return Err(Error::CapacityUnavailable);
         }
-        let registered: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM market.versions WHERE id = $1)",
-        )
-        .bind(id)
-        .fetch_one(&mut **transaction)
-        .await?;
+        let registered: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM market.versions WHERE id = $1)")
+                .bind(id)
+                .fetch_one(&mut **transaction)
+                .await?;
         Ok(!registered)
     }
 

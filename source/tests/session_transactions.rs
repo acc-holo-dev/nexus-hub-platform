@@ -217,8 +217,18 @@ async fn session_revocation_and_resource_change_are_serialized() {
         Err(nexus_market::resources::Error::Quota)
     ));
     let mut isolation = pool.begin().await.unwrap();
-    assert!(!market.lock_unregistered(&mut isolation, last.id).await.unwrap());
-    assert!(market.lock_unregistered(&mut isolation, uuid::Uuid::now_v7()).await.unwrap());
+    assert!(
+        !market
+            .lock_unregistered(&mut isolation, last.id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        market
+            .lock_unregistered(&mut isolation, uuid::Uuid::now_v7())
+            .await
+            .unwrap()
+    );
     let mut writer = tokio::spawn({
         let pool = pool.clone();
         let market = market.clone();

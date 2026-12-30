@@ -43,7 +43,9 @@ impl Storage {
         let source_root = fs::canonicalize(self.directory.as_ref())?;
         let staging_root = fs::canonicalize(staging.directory.as_ref())?;
         if staging_root.starts_with(&source_root) || source_root.starts_with(&staging_root) {
-            return Err(io::Error::other("Нужен отдельный каталог для сохранённых объектов."));
+            return Err(io::Error::other(
+                "Нужен отдельный каталог для сохранённых объектов.",
+            ));
         }
         let source = source_root.join(format!("{id}.zip"));
         let target = staging_root.join(format!("{id}.zip"));
