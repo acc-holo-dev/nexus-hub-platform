@@ -12,6 +12,12 @@ pub struct Principal {
     pub(super) account_id: Uuid,
 }
 
+impl Principal {
+    pub fn account_id(&self) -> Uuid {
+        self.account_id
+    }
+}
+
 pub struct SessionInfo {
     pub id: Uuid,
     pub current: bool,

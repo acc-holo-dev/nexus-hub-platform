@@ -1,0 +1,137 @@
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use super::{Error, Resource, Resources, Version};
+
+#[derive(sqlx::FromRow)]
+pub struct Archive {
+    pub id: Uuid,
+    pub size_bytes: i64,
+    pub sha256: Vec<u8>,
+}
+
+pub struct ScanClaim {
+    transaction: Transaction<'static, Postgres>,
+    pub archive: Archive,
+}
+
+impl ScanClaim {
+    pub async fn finish(mut self, result: Result<(), &'static str>) -> Result<(), Error> {
+        let (state, reason) = match result {
+            Ok(()) => ("pending_review", ""),
+            Err(reason) => ("rejected", reason),
+        };
+        sqlx::query("UPDATE market.versions SET state = $2, reason = $3 WHERE id = $1 AND state = 'quarantine'")
+            .bind(self.archive.id).bind(state).bind(reason)
+            .execute(&mut *self.transaction).await?;
+        self.transaction.commit().await?;
+        Ok(())
+    }
+}
+
+impl Resources {
+    pub async fn create(&self, owner: Uuid, title: &str, description: &str) -> Result<Uuid, Error> {
+        let title = title.trim();
+        let description = description.trim();
+        if !(1..=100).contains(&title.chars().count()) || title.chars().any(char::is_control) {
+            return Err(Error::Invalid(
+                "Заголовок должен содержать от 1 до 100 символов.",
+            ));
+        }
+        if description.chars().count() > 2000 || description.contains('\0') {
+            return Err(Error::Invalid(
+                "Описание должно содержать до 2000 символов.",
+            ));
+        }
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO market.products (id, owner_id, title, description) VALUES ($1, $2, $3, $4)")
+            .bind(id).bind(owner).bind(title).bind(description).execute(&self.0).await?;
+        Ok(id)
+    }
+
+    pub async fn owned(&self, owner: Uuid) -> Result<Vec<Resource>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT id, title, description FROM market.products WHERE owner_id = $1 ORDER BY created_at DESC, id LIMIT 50",
+        ).bind(owner).fetch_all(&self.0).await?)
+    }
+
+    pub async fn draft(&self, owner: Uuid, id: Uuid) -> Result<Resource, Error> {
+        sqlx::query_as(
+            "SELECT id, title, description FROM market.products WHERE id = $1 AND owner_id = $2",
+        )
+        .bind(id)
+        .bind(owner)
+        .fetch_optional(&self.0)
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
+    pub async fn versions(&self, owner: Uuid, resource: Uuid) -> Result<Vec<Version>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT v.id, v.state, v.reason FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE p.id = $1 AND p.owner_id = $2 ORDER BY v.created_at DESC, v.id DESC LIMIT 50",
+        ).bind(resource).bind(owner).fetch_all(&self.0).await?)
+    }
+
+    pub async fn enqueue(
+        &self,
+        owner: Uuid,
+        resource: Uuid,
+        archive: &Archive,
+    ) -> Result<(), Error> {
+        let result = sqlx::query(
+            "INSERT INTO market.versions (id, product_id, size_bytes, sha256)              SELECT $1, p.id, $4, $5 FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
+        ).bind(archive.id).bind(resource).bind(owner).bind(archive.size_bytes).bind(&archive.sha256)
+            .execute(&self.0).await;
+        match result {
+            Ok(row) if row.rows_affected() == 1 => Ok(()),
+            Ok(_) => Err(Error::NotFound),
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|db| db.is_unique_violation()) =>
+            {
+                Err(Error::Conflict)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    pub async fn claim_scan(&self) -> Result<Option<ScanClaim>, Error> {
+        let mut transaction = self.0.begin().await?;
+        // После обрыва процесса блокировка освобождается, запись остаётся в очереди.
+        let archive = sqlx::query_as(
+            "SELECT id, size_bytes, sha256 FROM market.versions WHERE state = 'quarantine'              ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+        ).fetch_optional(&mut *transaction).await?;
+        Ok(archive.map(|archive| ScanClaim {
+            transaction,
+            archive,
+        }))
+    }
+
+    pub async fn catalog(&self) -> Result<Vec<Resource>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT p.id, p.title, p.description FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE p.game = 'mta' AND v.state = 'published' ORDER BY v.published_at DESC, v.id DESC LIMIT 50",
+        ).fetch_all(&self.0).await?)
+    }
+
+    pub async fn published(&self, id: Uuid) -> Result<Resource, Error> {
+        sqlx::query_as(
+            "SELECT p.id, p.title, p.description FROM market.products p JOIN market.versions v ON v.product_id = p.id              WHERE p.id = $1 AND v.state = 'published'",
+        ).bind(id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
+    }
+
+    pub async fn download(&self, version: Uuid) -> Result<Archive, Error> {
+        sqlx::query_as("SELECT id, size_bytes, sha256 FROM market.versions WHERE id = $1 AND state = 'published'")
+            .bind(version).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
+    }
+
+    pub async fn published_version(&self, resource: Uuid) -> Result<Uuid, Error> {
+        sqlx::query_scalar(
+            "SELECT id FROM market.versions WHERE product_id = $1 AND state = 'published'",
+        )
+        .bind(resource)
+        .fetch_optional(&self.0)
+        .await?
+        .ok_or(Error::NotFound)
+    }
+}

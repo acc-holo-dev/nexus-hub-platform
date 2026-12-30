@@ -1,11 +1,14 @@
 mod app;
 mod db;
 mod http;
+mod jobs;
 mod mailbox;
+mod storage;
 mod view;
 
 use std::{env, error::Error, net::SocketAddr, path::PathBuf};
 
+use nexus_market::resources::Resources;
 use nexus_people::identity::Identity;
 use tokio::net::TcpListener;
 
@@ -22,10 +25,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [arg] if matches!(arg.as_str(), "--help" | "-h") => {
             println!(
-                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | --help]\n\
+                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
-                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)"
+                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory"
             );
             return Ok(());
         }
@@ -34,9 +37,28 @@ async fn run() -> Result<(), Box<dyn Error>> {
             println!("Миграции PostgreSQL применены.");
             return Ok(());
         }
+        [command, action, username]
+            if command == "moderator" && matches!(action.as_str(), "grant" | "revoke") =>
+        {
+            let pool = db::open().await?;
+            Resources::new(pool.clone())
+                .set_moderator(username, action == "grant")
+                .await
+                .map_err(|error| match error {
+                    nexus_market::resources::Error::NotFound => "Подтверждённый аккаунт не найден.",
+                    _ => "Не удалось изменить права модерации.",
+                })?;
+            pool.close().await;
+            println!("Права модерации обновлены.");
+            return Ok(());
+        }
         [] => {}
         [arg] if arg == "serve" => {}
-        _ => return Err("Usage: nexus-hub [serve | migrate | --help]".into()),
+        _ => {
+            return Err(
+                "Usage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | --help]".into(),
+            );
+        }
     }
 
     let address: SocketAddr = match env::var("NEXUS_LISTEN") {
@@ -55,7 +77,18 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .ok_or("Задайте NEXUS_MAILBOX_DIR абсолютным путём к локальному почтовому ящику.")?;
+    let storage_path = match env::var_os("NEXUS_STORAGE_DIR") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            if !path.is_absolute() {
+                return Err("NEXUS_STORAGE_DIR должен быть абсолютным путём.".into());
+            }
+            path
+        }
+        None => mailbox.join("objects"),
+    };
     let mailbox = mailbox::Mailbox::open(mailbox)?;
+    let storage = storage::Storage::open(storage_path)?;
     let pool = db::open().await?;
     let people =
         Identity::new(pool.clone()).map_err(|_| "Не удалось инициализировать защиту паролей.")?;
@@ -72,22 +105,30 @@ async fn run() -> Result<(), Box<dyn Error>> {
         address.to_string()
     };
     let origin = format!("http://{authority}");
+    let resources = Resources::new(pool.clone());
+    let (stop_scan, stop) = tokio::sync::watch::channel(false);
+    let worker = tokio::spawn(jobs::scan::work(resources.clone(), storage.clone(), stop));
     println!("NEXUS HUB listening on {origin}");
-    axum::serve(
+    let result = axum::serve(
         listener,
         app::router(
             app::App {
                 people,
                 pool: pool.clone(),
                 mailbox,
+                resources,
+                storage,
                 origin,
             },
             authority,
         ),
     )
     .with_graceful_shutdown(shutdown())
-    .await?;
+    .await;
+    let _ = stop_scan.send(true);
+    worker.await?;
     pool.close().await;
+    result?;
     Ok(())
 }
 

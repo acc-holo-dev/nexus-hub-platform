@@ -1,0 +1,167 @@
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+use super::{Archive, Error, Resources, Review, ReviewItem};
+
+impl Resources {
+    pub async fn set_moderator(&self, username: &str, enabled: bool) -> Result<(), Error> {
+        let account: Uuid = sqlx::query_scalar(
+            "SELECT a.id FROM people.accounts a JOIN people.usernames u ON u.account_id = a.id              WHERE u.key = $1 AND u.kind = 'current' AND a.status = 'active'",
+        ).bind(username.trim().to_ascii_lowercase()).fetch_optional(&self.0)
+         .await?.ok_or(Error::NotFound)?;
+        let statement = if enabled {
+            "INSERT INTO ops.publication_moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING"
+        } else {
+            "DELETE FROM ops.publication_moderators WHERE account_id = $1"
+        };
+        sqlx::query(statement)
+            .bind(account)
+            .execute(&self.0)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn can_moderate(&self, actor: Uuid) -> Result<bool, Error> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM ops.publication_moderators WHERE account_id = $1)",
+        )
+        .bind(actor)
+        .fetch_one(&self.0)
+        .await?)
+    }
+
+    pub async fn review_queue(&self, actor: Uuid) -> Result<Vec<ReviewItem>, Error> {
+        if !self.can_moderate(actor).await? {
+            return Err(Error::Forbidden);
+        }
+        Ok(sqlx::query_as(
+            "SELECT v.id AS version_id, p.title, p.description, u.key AS author              FROM market.versions v JOIN market.products p ON p.id = v.product_id              JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'              WHERE v.state = 'pending_review' AND p.owner_id <> $1              ORDER BY v.created_at, v.id LIMIT 50",
+        ).bind(actor).fetch_all(&self.0).await?)
+    }
+
+    pub async fn review_archive(&self, actor: Uuid, version: Uuid) -> Result<Archive, Error> {
+        if !self.can_moderate(actor).await? {
+            return Err(Error::Forbidden);
+        }
+        sqlx::query_as(
+            "SELECT v.id, v.size_bytes, v.sha256 FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE v.id = $1 AND v.state = 'pending_review' AND p.owner_id <> $2              AND EXISTS (SELECT 1 FROM ops.publication_moderators WHERE account_id = $2)",
+        ).bind(version).bind(actor).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
+    }
+
+    pub async fn review(
+        &self,
+        actor: Uuid,
+        version: Uuid,
+        decision: Review,
+        note: &str,
+    ) -> Result<(), Error> {
+        let note = reason(note)?;
+        let mut tx = self.0.begin().await?;
+        let role: Option<Uuid> = sqlx::query_scalar(
+            "SELECT account_id FROM ops.publication_moderators WHERE account_id = $1 FOR SHARE",
+        )
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if role.is_none() {
+            return Err(Error::Forbidden);
+        }
+
+        let (product, owner) = lock_product(&mut tx, version).await?;
+        if actor == owner {
+            return Err(Error::Forbidden);
+        }
+        if lock_version(&mut tx, version).await? != "pending_review" {
+            return Err(Error::Conflict);
+        }
+
+        match decision {
+            Review::Approve => {
+                let prior: Option<Uuid> = sqlx::query_scalar(
+                    "UPDATE market.versions SET state = 'revoked', reason = 'Заменена новой версией.'                      WHERE product_id = $1 AND state = 'published' RETURNING id",
+                ).bind(product).fetch_optional(&mut *tx).await?;
+                if let Some(prior) = prior {
+                    event(&mut tx, prior, actor, "replaced", "Заменена новой версией.").await?;
+                }
+                sqlx::query("UPDATE market.versions SET state = 'published', reason = '', published_at = now() WHERE id = $1")
+                    .bind(version).execute(&mut *tx).await?;
+                event(&mut tx, version, actor, "approved", note).await?;
+            }
+            Review::Reject => {
+                sqlx::query(
+                    "UPDATE market.versions SET state = 'rejected', reason = $2 WHERE id = $1",
+                )
+                .bind(version)
+                .bind(note)
+                .execute(&mut *tx)
+                .await?;
+                event(&mut tx, version, actor, "rejected", note).await?;
+            }
+        }
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn revoke(&self, actor: Uuid, version: Uuid, note: &str) -> Result<Uuid, Error> {
+        let note = reason(note)?;
+        let mut tx = self.0.begin().await?;
+        let (product, owner) = lock_product(&mut tx, version).await?;
+        if owner != actor {
+            return Err(Error::NotFound);
+        }
+        if lock_version(&mut tx, version).await? != "published" {
+            return Err(Error::Conflict);
+        }
+        sqlx::query("UPDATE market.versions SET state = 'revoked', reason = $2 WHERE id = $1")
+            .bind(version)
+            .bind(note)
+            .execute(&mut *tx)
+            .await?;
+        event(&mut tx, version, actor, "revoked", note).await?;
+        tx.commit().await?;
+        Ok(product)
+    }
+}
+
+fn reason(value: &str) -> Result<&str, Error> {
+    let value = value.trim();
+    if !(1..=500).contains(&value.chars().count()) || value.chars().any(char::is_control) {
+        return Err(Error::Invalid(
+            "Укажите причину длиной от 1 до 500 символов.",
+        ));
+    }
+    Ok(value)
+}
+
+// Сначала блокируется ресурс, затем версия. Публикация и отзыв сериализуются.
+async fn lock_product(
+    tx: &mut Transaction<'_, Postgres>,
+    version: Uuid,
+) -> Result<(Uuid, Uuid), Error> {
+    sqlx::query_as(
+        "SELECT p.id, p.owner_id FROM market.products p JOIN market.versions v ON v.product_id = p.id          WHERE v.id = $1 FOR UPDATE OF p",
+    ).bind(version).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
+}
+
+async fn lock_version(tx: &mut Transaction<'_, Postgres>, version: Uuid) -> Result<String, Error> {
+    Ok(
+        sqlx::query_scalar("SELECT state FROM market.versions WHERE id = $1 FOR UPDATE")
+            .bind(version)
+            .fetch_one(&mut **tx)
+            .await?,
+    )
+}
+
+async fn event(
+    tx: &mut Transaction<'_, Postgres>,
+    version: Uuid,
+    actor: Uuid,
+    action: &str,
+    note: &str,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO market.publication_events (id, version_id, actor_id, action, reason) VALUES ($1, $2, $3, $4, $5)")
+        .bind(Uuid::now_v7()).bind(version).bind(actor).bind(action).bind(note)
+        .execute(&mut **tx).await?;
+    Ok(())
+}

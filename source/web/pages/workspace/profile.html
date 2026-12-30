@@ -2,6 +2,7 @@
 {% block title %}Кабинет · NEXUS HUB{% endblock %}
 {% block content %}
   <h1>Личный кабинет</h1>
+  <p><a href="/author/resources">Ресурсы автора</a></p>
   <p><a href="/profile/{{ profile.username }}">Публичный профиль @{{ profile.username }}</a></p>
   <p>Почта аккаунта <strong>{{ profile.email }}</strong></p>
   <form method="post" action="/cabinet/profile">

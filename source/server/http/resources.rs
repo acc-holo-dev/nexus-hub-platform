@@ -1,0 +1,297 @@
+use axum::{
+    Form,
+    body::Bytes,
+    extract::{Multipart, Path, State, multipart::MultipartError},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Redirect, Response},
+};
+use nexus_market::resources::{Error, Review};
+use serde::Deserialize;
+use tokio::sync::OwnedSemaphorePermit;
+use uuid::Uuid;
+
+use crate::{
+    app::App,
+    http::{authenticate, authorize, check_csrf},
+    storage::MAX_ARCHIVE,
+    view::{self, AppError, Catalog, Draft, Published, Queue, Workshop},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Create {
+    csrf: String,
+    title: String,
+    description: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Decision {
+    csrf: String,
+    decision: String,
+    reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Revoke {
+    csrf: String,
+    reason: String,
+}
+
+pub async fn workshop(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+    let (token, principal) = authenticate(&app, &headers).await?;
+    let owner = principal.account_id();
+    Ok(view::render(
+        StatusCode::OK,
+        Workshop {
+            csrf: token.csrf(),
+            resources: app.resources.owned(owner).await?,
+            moderator: app.resources.can_moderate(owner).await?,
+        },
+    ))
+}
+
+pub async fn create(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(form): Form<Create>,
+) -> Result<Redirect, AppError> {
+    let principal = authorize(&app, &headers, &form.csrf).await?;
+    let id = app
+        .resources
+        .create(principal.account_id(), &form.title, &form.description)
+        .await?;
+    Ok(Redirect::to(&format!("/author/resources/{id}")))
+}
+
+pub async fn draft(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let (token, principal) = authenticate(&app, &headers).await?;
+    let owner = principal.account_id();
+    let resource = app.resources.draft(owner, id).await?;
+    let versions = app.resources.versions(owner, id).await?;
+    Ok(view::render(
+        StatusCode::OK,
+        Draft {
+            resource,
+            versions,
+            csrf: token.csrf(),
+        },
+    ))
+}
+
+pub async fn upload(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(resource): Path<Uuid>,
+    mut data: Multipart,
+) -> Result<Redirect, AppError> {
+    let (token, principal) = authenticate(&app, &headers).await?;
+    let owner = principal.account_id();
+    app.resources.draft(owner, resource).await?;
+    let _permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
+
+    // CSRF проверяется до чтения файла. Форма всегда отправляет скрытое поле первым.
+    let csrf = data
+        .next_field()
+        .await
+        .map_err(multipart_error)?
+        .filter(|field| field.name() == Some("csrf"))
+        .ok_or(AppError::Csrf)?;
+    let mut csrf = csrf;
+    let mut submitted = Vec::new();
+    while let Some(chunk) = csrf.chunk().await.map_err(multipart_error)? {
+        if submitted.len() + chunk.len() > 64 {
+            return Err(AppError::Csrf);
+        }
+        submitted.extend_from_slice(&chunk);
+    }
+    drop(csrf);
+    let submitted = std::str::from_utf8(&submitted).map_err(|_| AppError::Csrf)?;
+    check_csrf(&token, submitted)?;
+
+    let mut file = data
+        .next_field()
+        .await
+        .map_err(multipart_error)?
+        .filter(|field| field.name() == Some("archive") && field.file_name().is_some())
+        .ok_or(AppError::Invalid("Выберите ZIP-архив."))?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = file.chunk().await.map_err(multipart_error)? {
+        if bytes.len() + chunk.len() > MAX_ARCHIVE {
+            return Err(AppError::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    drop(file);
+    if bytes.is_empty() || data.next_field().await.map_err(multipart_error)?.is_some() {
+        return Err(AppError::Invalid(
+            "Форма должна содержать один непустой ZIP-архив.",
+        ));
+    }
+
+    // Сеанс мог быть отозван, пока клиент загружал файл.
+    authorize(&app, &headers, submitted).await?;
+    let archive = app
+        .storage
+        .save(bytes)
+        .await
+        .map_err(|_| AppError::Archive)?;
+    if let Err(error) = app.resources.enqueue(owner, resource, &archive).await {
+        // При неопределённом исходе соединения объект оставляем закрытым для сверки.
+        if !matches!(error, Error::Database(_)) {
+            app.storage.remove_unregistered(archive.id).await;
+        }
+        return Err(error.into());
+    }
+    Ok(Redirect::to(&format!(
+        "/author/resources/{resource}#version-{}",
+        archive.id
+    )))
+}
+
+pub async fn queue(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+    let (token, principal) = authenticate(&app, &headers).await?;
+    let resources = app.resources.review_queue(principal.account_id()).await?;
+    Ok(view::render(
+        StatusCode::OK,
+        Queue {
+            resources,
+            csrf: token.csrf(),
+        },
+    ))
+}
+
+pub async fn decide(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(form): Form<Decision>,
+) -> Result<Redirect, AppError> {
+    let principal = authorize(&app, &headers, &form.csrf).await?;
+    let decision = match form.decision.as_str() {
+        "approve" => Review::Approve,
+        "reject" => Review::Reject,
+        _ => return Err(AppError::Invalid("Выберите решение модерации.")),
+    };
+    app.resources
+        .review(principal.account_id(), id, decision, &form.reason)
+        .await?;
+    Ok(Redirect::to("/admin/moderation"))
+}
+
+pub async fn revoke(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(version): Path<Uuid>,
+    Form(form): Form<Revoke>,
+) -> Result<Redirect, AppError> {
+    let principal = authorize(&app, &headers, &form.csrf).await?;
+    let resource = app
+        .resources
+        .revoke(principal.account_id(), version, &form.reason)
+        .await?;
+    Ok(Redirect::to(&format!("/author/resources/{resource}")))
+}
+
+pub async fn catalog(State(app): State<App>) -> Result<Response, AppError> {
+    Ok(view::render(
+        StatusCode::OK,
+        Catalog {
+            resources: app.resources.catalog().await?,
+        },
+    ))
+}
+
+pub async fn published(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Response, AppError> {
+    Ok(view::render(
+        StatusCode::OK,
+        Published {
+            resource: app.resources.published(id).await?,
+        },
+    ))
+}
+
+pub async fn latest(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Response, AppError> {
+    let version = app.resources.published_version(id).await?;
+    public_download(&app, version).await
+}
+
+pub async fn by_version(
+    State(app): State<App>,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    public_download(&app, id).await
+}
+
+async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError> {
+    let archive = app.resources.download(version).await?;
+    let permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
+    let bytes = app
+        .storage
+        .read(&archive)
+        .await
+        .map_err(|_| AppError::Archive)?;
+    // Пока файл читался, версия могла быть отозвана или заменена.
+    app.resources.download(version).await?;
+    Ok(attachment(bytes, permit))
+}
+
+pub async fn moderator_archive(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let (_, principal) = authenticate(&app, &headers).await?;
+    let actor = principal.account_id();
+    let archive = app.resources.review_archive(actor, id).await?;
+    let permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
+    let bytes = app
+        .storage
+        .read(&archive)
+        .await
+        .map_err(|_| AppError::Archive)?;
+    app.resources.review_archive(actor, id).await?;
+    Ok(attachment(bytes, permit))
+}
+
+struct Transfer {
+    bytes: Vec<u8>,
+    _permit: OwnedSemaphorePermit,
+}
+
+impl AsRef<[u8]> for Transfer {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+fn attachment(bytes: Vec<u8>, permit: OwnedSemaphorePermit) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"mta-resource.zip\"",
+            ),
+        ],
+        Bytes::from_owner(Transfer {
+            bytes,
+            _permit: permit,
+        }),
+    )
+        .into_response()
+}
+
+fn multipart_error(error: MultipartError) -> AppError {
+    if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        AppError::TooLarge
+    } else {
+        AppError::Invalid("Не удалось прочитать форму загрузки.")
+    }
+}

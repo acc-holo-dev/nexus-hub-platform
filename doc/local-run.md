@@ -60,3 +60,5 @@ $env:NEXUS_MAILBOX_DIR = Join-Path (Get-Location).Path 'var\mailbox'
 | Локальный ящик недоступен | Абсолютный путь и доступ к каталогу |
 
 Точка готовности `GET /health/ready` отвечает 200 при доступной базе и 503 при отказе. Справка `--help` работает без PostgreSQL. Временная база для автоматической проверки создаётся вне проекта. Из корня выполните `cargo build --manifest-path source/Cargo.toml --locked` и `python3 source/tests/native_accounts.py /путь/к/postgresql/bin` или в Windows `python source/tests/native_accounts.py "C:\Program Files\PostgreSQL\17\bin"`. Python используется только для теста.
+
+Для каталога и модерации откройте [инструкцию публикации MTA](publication.md). Она описывает локальное хранилище, назначение модератора и проверку скачивания и отзыва.
