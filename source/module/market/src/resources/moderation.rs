@@ -76,28 +76,28 @@ impl Resources {
 
     pub async fn review(
         &self,
+        tx: &mut Transaction<'_, Postgres>,
         actor: Uuid,
         version: Uuid,
         decision: Review,
         note: &str,
     ) -> Result<(), Error> {
         let note = reason(note)?;
-        let mut tx = self.0.begin().await?;
         let role: Option<Uuid> = sqlx::query_scalar(
             "SELECT account_id FROM ops.publication_moderators WHERE account_id = $1 FOR SHARE",
         )
         .bind(actor)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         if role.is_none() {
             return Err(Error::Forbidden);
         }
 
-        let (product, owner) = lock_product(&mut tx, version).await?;
+        let (product, owner) = lock_product(tx, version).await?;
         if actor == owner {
             return Err(Error::Forbidden);
         }
-        if lock_version(&mut tx, version).await? != "pending_review" {
+        if lock_version(tx, version).await? != "pending_review" {
             return Err(Error::Conflict);
         }
 
@@ -105,13 +105,13 @@ impl Resources {
             Review::Approve => {
                 let prior: Option<Uuid> = sqlx::query_scalar(
                     "UPDATE market.versions SET state = 'revoked', reason = 'Заменена новой версией.'                      WHERE product_id = $1 AND state = 'published' RETURNING id",
-                ).bind(product).fetch_optional(&mut *tx).await?;
+                ).bind(product).fetch_optional(&mut **tx).await?;
                 if let Some(prior) = prior {
-                    event(&mut tx, prior, actor, "replaced", "Заменена новой версией.").await?;
+                    event(tx, prior, actor, "replaced", "Заменена новой версией.").await?;
                 }
                 sqlx::query("UPDATE market.versions SET state = 'published', reason = '', published_at = now() WHERE id = $1")
-                    .bind(version).execute(&mut *tx).await?;
-                event(&mut tx, version, actor, "approved", note).await?;
+                    .bind(version).execute(&mut **tx).await?;
+                event(tx, version, actor, "approved", note).await?;
             }
             Review::Reject => {
                 sqlx::query(
@@ -119,33 +119,36 @@ impl Resources {
                 )
                 .bind(version)
                 .bind(note)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
-                event(&mut tx, version, actor, "rejected", note).await?;
+                event(tx, version, actor, "rejected", note).await?;
             }
         }
 
-        tx.commit().await?;
         Ok(())
     }
 
-    pub async fn revoke(&self, actor: Uuid, version: Uuid, note: &str) -> Result<Uuid, Error> {
+    pub async fn revoke(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        actor: Uuid,
+        version: Uuid,
+        note: &str,
+    ) -> Result<Uuid, Error> {
         let note = reason(note)?;
-        let mut tx = self.0.begin().await?;
-        let (product, owner) = lock_product(&mut tx, version).await?;
+        let (product, owner) = lock_product(tx, version).await?;
         if owner != actor {
             return Err(Error::NotFound);
         }
-        if lock_version(&mut tx, version).await? != "published" {
+        if lock_version(tx, version).await? != "published" {
             return Err(Error::Conflict);
         }
         sqlx::query("UPDATE market.versions SET state = 'revoked', reason = $2 WHERE id = $1")
             .bind(version)
             .bind(note)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        event(&mut tx, version, actor, "revoked", note).await?;
-        tx.commit().await?;
+        event(tx, version, actor, "revoked", note).await?;
         Ok(product)
     }
 }

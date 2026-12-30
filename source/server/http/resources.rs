@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
-use nexus_market::resources::{Error, Review};
+use nexus_market::resources::Review;
 use serde::Deserialize;
 use tokio::sync::OwnedSemaphorePermit;
 use uuid::Uuid;
@@ -59,10 +59,18 @@ pub async fn create(
     Form(form): Form<Create>,
 ) -> Result<Redirect, AppError> {
     let principal = authorize(&app, &headers, &form.csrf).await?;
+    let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
+    principal.lock(&mut transaction).await?;
     let id = app
         .resources
-        .create(principal.account_id(), &form.title, &form.description)
+        .create(
+            &mut transaction,
+            principal.account_id(),
+            &form.title,
+            &form.description,
+        )
         .await?;
+    transaction.commit().await.map_err(|_| AppError::Store)?;
     Ok(Redirect::to(&format!("/author/resources/{id}")))
 }
 
@@ -142,13 +150,27 @@ pub async fn upload(
         .save(bytes)
         .await
         .map_err(|_| AppError::Archive)?;
-    if let Err(error) = app.resources.enqueue(owner, resource, &archive).await {
-        // При неопределённом исходе соединения объект оставляем закрытым для сверки.
-        if !matches!(error, Error::Database(_)) {
+    let mut transaction = match app.pool.begin().await {
+        Ok(transaction) => transaction,
+        Err(_) => {
             app.storage.remove_unregistered(archive.id).await;
+            return Err(AppError::Store);
         }
+    };
+    if let Err(error) = principal.lock(&mut transaction).await {
+        app.storage.remove_unregistered(archive.id).await;
         return Err(error.into());
     }
+    if let Err(error) = app
+        .resources
+        .enqueue(&mut transaction, owner, resource, &archive)
+        .await
+    {
+        app.storage.remove_unregistered(archive.id).await;
+        return Err(error.into());
+    }
+    // При неопределённом результате COMMIT файл остаётся закрытым для сверки.
+    transaction.commit().await.map_err(|_| AppError::Store)?;
     Ok(Redirect::to(&format!(
         "/author/resources/{resource}#version-{}",
         archive.id
@@ -191,9 +213,18 @@ pub async fn decide(
             .map_err(|_| AppError::Archive)?;
         // Роль и состояние повторно проверяются в транзакции review.
     }
+    let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
+    principal.lock(&mut transaction).await?;
     app.resources
-        .review(principal.account_id(), id, decision, &form.reason)
+        .review(
+            &mut transaction,
+            principal.account_id(),
+            id,
+            decision,
+            &form.reason,
+        )
         .await?;
+    transaction.commit().await.map_err(|_| AppError::Store)?;
     Ok(Redirect::to("/admin/moderation"))
 }
 
@@ -204,10 +235,18 @@ pub async fn revoke(
     Form(form): Form<Revoke>,
 ) -> Result<Redirect, AppError> {
     let principal = authorize(&app, &headers, &form.csrf).await?;
+    let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
+    principal.lock(&mut transaction).await?;
     let resource = app
         .resources
-        .revoke(principal.account_id(), version, &form.reason)
+        .revoke(
+            &mut transaction,
+            principal.account_id(),
+            version,
+            &form.reason,
+        )
         .await?;
+    transaction.commit().await.map_err(|_| AppError::Store)?;
     Ok(Redirect::to(&format!("/author/resources/{resource}")))
 }
 

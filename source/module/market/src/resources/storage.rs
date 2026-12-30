@@ -16,6 +16,21 @@ pub struct ScanClaim {
 }
 
 impl ScanClaim {
+    /// Временная неисправность не превращается в отказ по содержимому.
+    pub async fn retry(mut self) -> Result<(), Error> {
+        sqlx::query(
+            "UPDATE market.versions SET scan_failures = LEAST(scan_failures + 1, 1000000), \
+             scan_retry_at = now() + LEAST(300, 3 * power(2, LEAST(scan_failures, 6))) * interval '1 second', \
+             reason = 'Проверка временно недоступна, она будет повторена.' \
+             WHERE id = $1 AND state = 'quarantine'",
+        )
+        .bind(self.archive.id)
+        .execute(&mut *self.transaction)
+        .await?;
+        self.transaction.commit().await?;
+        Ok(())
+    }
+
     pub async fn finish(mut self, result: Result<(), &'static str>) -> Result<(), Error> {
         let (state, reason) = match result {
             Ok(()) => ("pending_review", ""),
@@ -30,7 +45,13 @@ impl ScanClaim {
 }
 
 impl Resources {
-    pub async fn create(&self, owner: Uuid, title: &str, description: &str) -> Result<Uuid, Error> {
+    pub async fn create(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        owner: Uuid,
+        title: &str,
+        description: &str,
+    ) -> Result<Uuid, Error> {
         let title = title.trim();
         let description = description.trim();
         if !(1..=100).contains(&title.chars().count()) || title.chars().any(char::is_control) {
@@ -45,7 +66,7 @@ impl Resources {
         }
         let id = Uuid::now_v7();
         sqlx::query("INSERT INTO market.products (id, owner_id, title, description) VALUES ($1, $2, $3, $4)")
-            .bind(id).bind(owner).bind(title).bind(description).execute(&self.0).await?;
+            .bind(id).bind(owner).bind(title).bind(description).execute(&mut **transaction).await?;
         Ok(id)
     }
 
@@ -74,6 +95,7 @@ impl Resources {
 
     pub async fn enqueue(
         &self,
+        transaction: &mut Transaction<'_, Postgres>,
         owner: Uuid,
         resource: Uuid,
         archive: &Archive,
@@ -81,7 +103,7 @@ impl Resources {
         let result = sqlx::query(
             "INSERT INTO market.versions (id, product_id, size_bytes, sha256)              SELECT $1, p.id, $4, $5 FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
         ).bind(archive.id).bind(resource).bind(owner).bind(archive.size_bytes).bind(&archive.sha256)
-            .execute(&self.0).await;
+            .execute(&mut **transaction).await;
         match result {
             Ok(row) if row.rows_affected() == 1 => Ok(()),
             Ok(_) => Err(Error::NotFound),
@@ -100,7 +122,7 @@ impl Resources {
         let mut transaction = self.0.begin().await?;
         // После обрыва процесса блокировка освобождается, запись остаётся в очереди.
         let archive = sqlx::query_as(
-            "SELECT id, size_bytes, sha256 FROM market.versions WHERE state = 'quarantine'              ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+            "SELECT id, size_bytes, sha256 FROM market.versions WHERE state = 'quarantine' AND (scan_retry_at IS NULL OR scan_retry_at <= now())              ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
         ).fetch_optional(&mut *transaction).await?;
         Ok(archive.map(|archive| ScanClaim {
             transaction,

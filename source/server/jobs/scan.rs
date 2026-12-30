@@ -37,18 +37,23 @@ async fn scan_one(resources: &Resources, storage: &Storage) -> Result<(), Error>
     let Some(claim) = resources.claim_scan().await? else {
         return Ok(());
     };
-    let verdict = scan_archive(storage, &claim).await;
-    claim.finish(verdict).await
+    match scan_archive(storage, &claim).await {
+        Ok(verdict) => claim.finish(verdict).await,
+        Err(()) => {
+            eprintln!("Не удалось проверить файл из карантина. Проверка будет повторена.");
+            claim.retry().await
+        }
+    }
 }
 
-async fn scan_archive(storage: &Storage, claim: &ScanClaim) -> Result<(), &'static str> {
-    let bytes = storage
-        .read(&claim.archive)
-        .await
-        .map_err(|_| "Не удалось подтвердить целостность ZIP.")?;
+async fn scan_archive(
+    storage: &Storage,
+    claim: &ScanClaim,
+) -> Result<Result<(), &'static str>, ()> {
+    let bytes = storage.read(&claim.archive).await.map_err(|_| ())?;
     tokio::task::spawn_blocking(move || validate(&bytes))
         .await
-        .map_err(|_| "Проверка ZIP прервана.")?
+        .map_err(|_| ())
 }
 
 fn validate(bytes: &[u8]) -> Result<(), &'static str> {
