@@ -26,6 +26,22 @@ async fn set_owner_file_limit_for_publication_scenario() {
     );
     if std::env::var_os("NEXUS_TEST_REVERT_QUOTA").is_some() {
         let mut transaction = pool.begin().await.unwrap();
+        let detected: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM market.antivirus_events
+             WHERE source='catalog' AND verdict='found' AND engine_database IS NOT NULL)",
+        )
+        .fetch_one(&mut *transaction)
+        .await
+        .unwrap();
+        assert!(detected);
+        sqlx::query("DROP TABLE market.antivirus_events")
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 5")
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
         sqlx::query("DROP TABLE ops.storage_limits")
             .execute(&mut *transaction)
             .await

@@ -146,6 +146,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let origin = format!("http://{authority}");
     let resources = Resources::new(pool.clone());
     let (stop_scan, stop) = tokio::sync::watch::channel(false);
+    let catalog = tokio::spawn(antivirus::catalog(
+        resources.clone(),
+        storage.clone(),
+        stop.clone(),
+    ));
     let worker = tokio::spawn(jobs::scan::work(resources.clone(), storage.clone(), stop));
     println!("NEXUS HUB listening on {origin}");
     let result = axum::serve(
@@ -166,8 +171,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .await;
     let _ = stop_scan.send(true);
     let worker_result = worker.await;
+    let catalog_result = catalog.await;
     let transfer_result = storage.drain_transfers().await;
     pool.close().await;
+    catalog_result?;
     worker_result?;
     transfer_result?;
     result?;

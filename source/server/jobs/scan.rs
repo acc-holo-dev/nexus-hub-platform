@@ -60,7 +60,7 @@ async fn scan_one_using(
     let Some(claim) = resources.claim_scan().await? else {
         return Ok(());
     };
-    match scan_archive(storage, &claim, executable).await {
+    match scan_archive(resources, storage, &claim, executable).await {
         Ok(verdict) => {
             claim
                 .finish(verdict.as_ref().map(|_| ()).map_err(String::as_str))
@@ -74,6 +74,7 @@ async fn scan_one_using(
 }
 
 async fn scan_archive(
+    resources: &Resources,
     storage: &Storage,
     claim: &ScanClaim,
     override_executable: Option<&Path>,
@@ -90,7 +91,7 @@ async fn scan_archive(
     command.arg("__scan-worker");
     let verdict = run_worker(command, &bytes, WORKER_TIMEOUT).await?;
     if verdict.is_ok() {
-        crate::antivirus::scan(&bytes).await?;
+        crate::antivirus::scan(resources, &claim.archive, &bytes, "upload").await?;
     }
     Ok(verdict)
 }
