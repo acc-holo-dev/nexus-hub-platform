@@ -3,7 +3,7 @@ from http.client import HTTPConnection
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import os
 import random
 import re
@@ -105,6 +105,49 @@ def publish(port, mailbox, environment):
     invalid = upload(author, draft, zip_fixture(valid=False))
     assert "meta.xml" in wait_state(author, draft, invalid, "rejected")
     hidden(guest, public, invalid)
+
+    # Отдельные архивы проходят обычный HTTP-карантин и проверку CRC.
+    def archive_with(entries):
+        result = BytesIO()
+        with ZipFile(result, "w", compression=ZIP_DEFLATED) as archive:
+            for name, value in entries:
+                archive.writestr(name, value)
+        return result.getvalue()
+
+    meta = '<meta><script src="client.lua" type="client" /></meta>'
+    unsafe_archives = [
+        archive_with([("meta.xml", meta), ("client.lua", "print(1)"), ("../escape.lua", "x")]),
+        archive_with([("meta.xml", meta), ("client.lua", "print(1)"), ("CLIENT.lua", "x")]),
+        archive_with([("meta.xml", meta), ("client.lua", "print(1)"), ("sub/file.exe", "x")]),
+        archive_with([("meta.xml", '<!DOCTYPE meta [<!ENTITY x "x">]><meta>&x;</meta>')]),
+        archive_with([("meta.xml", meta), ("client.lua", "print(1)"), ("nested.zip", "PK")]),
+    ]
+    symlink = BytesIO()
+    with ZipFile(symlink, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("meta.xml", meta)
+        archive.writestr("client.lua", "print(1)")
+        link = ZipInfo("link.lua")
+        link.create_system = 3
+        link.external_attr = (0o120777 << 16)
+        archive.writestr(link, "../outside")
+    unsafe_archives.append(symlink.getvalue())
+    unsafe_archives.append(archive_with(
+        [("meta.xml", "<meta />")] + [(f"f{index}.lua", "x") for index in range(256)]
+    ))
+    broken = bytearray(zip_fixture(valid=True))
+    with ZipFile(BytesIO(broken)) as archive:
+        entry = archive.getinfo("client.lua")
+        offset = entry.header_offset
+        name_size = int.from_bytes(broken[offset + 26:offset + 28], "little")
+        extra_size = int.from_bytes(broken[offset + 28:offset + 30], "little")
+        broken[offset + 30 + name_size + extra_size + entry.compress_size // 2] ^= 1
+    unsafe_archives.append(bytes(broken))
+    for payload in unsafe_archives:
+        rejected = upload(author, draft, payload)
+        wait_state(author, draft, rejected, "rejected")
+        hidden(guest, public, rejected)
+    print("PASS ZIP traversal, duplicate case, restricted extensions, XML DTD and corrupted archive rejected", flush=True)
+
     decision = {"decision": "approve", "reason": "Проверка арбитра", "csrf": csrf(moderator, "/cabinet")}
     moderator.post(f"/admin/moderation/{invalid}/decision", decision, 409)
 
@@ -123,6 +166,16 @@ def publish(port, mailbox, environment):
     moderator.get(f"/author/resources/{resource_id}", 404)
     _, review_copy = http_bytes(moderator, "GET", f"/admin/moderation/{version}/archive", 200)
     assert review_copy == payload
+    # Модератор не должен публиковать повреждённый или пропавший объект.
+    stored = Path(environment["NEXUS_STORAGE_DIR"]) / f"{version}.zip"
+    stored.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
+    moderator.post(f"/admin/moderation/{version}/decision", decision, 503)
+    hidden(guest, public, version)
+    assert TITLE in moderator.get("/admin/moderation")
+    stored.unlink()
+    moderator.post(f"/admin/moderation/{version}/decision", decision, 503)
+    hidden(guest, public, version)
+    stored.write_bytes(payload)
     assert moderator.post(f"/admin/moderation/{version}/decision", decision) == "/admin/moderation"
     assert TITLE in guest.get("/market")
     assert TITLE in guest.get(public)

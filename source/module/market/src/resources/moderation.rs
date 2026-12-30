@@ -48,6 +48,32 @@ impl Resources {
         ).bind(version).bind(actor).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
     }
 
+    pub async fn approval_archive(&self, actor: Uuid, version: Uuid) -> Result<Archive, Error> {
+        if !self.can_moderate(actor).await? {
+            return Err(Error::Forbidden);
+        }
+        let (id, size_bytes, sha256, owner, state): (Uuid, i64, Vec<u8>, Uuid, String) =
+            sqlx::query_as(
+                "SELECT v.id, v.size_bytes, v.sha256, p.owner_id, v.state FROM market.versions v \
+                 JOIN market.products p ON p.id = v.product_id WHERE v.id = $1",
+            )
+            .bind(version)
+            .fetch_optional(&self.0)
+            .await?
+            .ok_or(Error::NotFound)?;
+        if owner == actor {
+            return Err(Error::Forbidden);
+        }
+        if state != "pending_review" {
+            return Err(Error::Conflict);
+        }
+        Ok(Archive {
+            id,
+            size_bytes,
+            sha256,
+        })
+    }
+
     pub async fn review(
         &self,
         actor: Uuid,
