@@ -38,6 +38,33 @@ impl Storage {
         Self::open_inner(path, false)
     }
 
+    /// Сначала создаётся ещё одно имя файла; при неудаче исходное имя сохраняется.
+    pub fn isolate_unregistered(&self, id: Uuid, staging: &Storage) -> io::Result<()> {
+        let source_root = fs::canonicalize(self.directory.as_ref())?;
+        let staging_root = fs::canonicalize(staging.directory.as_ref())?;
+        if staging_root.starts_with(&source_root) || source_root.starts_with(&staging_root) {
+            return Err(io::Error::other(
+                "Нужен отдельный каталог для сохранённых объектов.",
+            ));
+        }
+        let source = source_root.join(format!("{id}.zip"));
+        let target = staging_root.join(format!("{id}.zip"));
+        if !fs::symlink_metadata(&source)?.file_type().is_file() {
+            return Err(io::Error::other("Объект должен быть обычным файлом."));
+        }
+        // Жёсткая ссылка не перезаписывает существующее имя и не требует копирования.
+        fs::hard_link(&source, &target)?;
+        // На Unix фиксируем новое имя до удаления старого; при ошибке остаются оба.
+        #[cfg(unix)]
+        fs::File::open(&staging_root)?.sync_all()?;
+        fs::remove_file(&source).map_err(|_| {
+            io::Error::other("Объект сохранён в обоих каталогах; проверьте его вручную.")
+        })?;
+        #[cfg(unix)]
+        fs::File::open(&source_root)?.sync_all()?;
+        Ok(())
+    }
+
     fn open_inner(path: PathBuf, create: bool) -> io::Result<Self> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);

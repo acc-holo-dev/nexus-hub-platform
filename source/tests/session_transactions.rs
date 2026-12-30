@@ -216,6 +216,38 @@ async fn session_revocation_and_resource_change_are_serialized() {
         writer.await.unwrap(),
         Err(nexus_market::resources::Error::Quota)
     ));
+    let mut isolation = pool.begin().await.unwrap();
+    assert!(
+        !market
+            .lock_unregistered(&mut isolation, last.id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        market
+            .lock_unregistered(&mut isolation, uuid::Uuid::now_v7())
+            .await
+            .unwrap()
+    );
+    let mut writer = tokio::spawn({
+        let pool = pool.clone();
+        let market = market.clone();
+        let owner = second.account_id();
+        async move {
+            let mut transaction = pool.begin().await.unwrap();
+            market.reserve_capacity(&mut transaction, owner, 1).await
+        }
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), &mut writer)
+            .await
+            .is_err()
+    );
+    isolation.rollback().await.unwrap();
+    assert!(matches!(
+        writer.await.unwrap(),
+        Err(nexus_market::resources::Error::Quota)
+    ));
     sqlx::query("UPDATE ops.storage_limits SET max_owner_bytes = 134217728 WHERE singleton")
         .execute(&pool)
         .await
