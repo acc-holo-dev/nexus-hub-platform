@@ -19,6 +19,66 @@ WINDOWS = os.name == "nt"
 PASSWORD = "local scenario password 4"
 
 
+def sandbox_checks(worker, base):
+    # Контрольный файл читается владельцем, локальный порт действительно открыт.
+    private = base / "sandbox-private.txt"
+    private.write_bytes(b"private")
+    assert private.read_bytes() == b"private"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            listener.accept()[0].close()
+        keys = ("SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA") if WINDOWS else ()
+        broker_env = {key: os.environ[key] for key in keys if key in os.environ}
+        started = time.monotonic()
+        result = subprocess.run(
+            [worker, "__scan-probe"], cwd=base, env=broker_env, capture_output=True,
+            input=f"{private}\n{port}\n".encode(), timeout=29,
+        )
+        elapsed = time.monotonic() - started
+        assert result.stdout == b"protected", (result.returncode, result.stdout, result.stderr)
+        assert result.returncode != 0 and elapsed >= 9, (result.returncode, elapsed)
+        listener.setblocking(False)
+        try:
+            connection, _ = listener.accept()
+        except BlockingIOError:
+            pass
+        else:
+            connection.close()
+            raise AssertionError("Sandbox connected to the private listener")
+        if WINDOWS:
+            # Отдельно проверяем время CPU дочернего процесса. Завершение
+            # по таймеру посредника или родителя не засчитывается.
+            measurement = re.fullmatch(rb"cpu_ms=(\d+)", result.stderr.strip())
+            assert measurement and 9900 <= int(measurement[1]) < 11000, result.stderr
+            print(f"PASS Windows sandbox total CPU {int(measurement[1])} ms", flush=True)
+            assert not list(base.glob("Nexus.Scan.*")), "Worker copy was left behind"
+        else:
+            assert result.returncode == -signal.SIGKILL, result.returncode
+    print("PASS sandbox denies private read, loopback and excess memory, OS stops CPU loop", flush=True)
+
+    if WINDOWS:
+        # Нельзя войти в парсер напрямую без токена AppContainer.
+        result = subprocess.run(
+            [worker, "__scan-contained"], input=b"invalid", capture_output=True, timeout=5,
+        )
+    else:
+        import resource
+
+        def restrict_address_space():
+            ceiling = 192 * 1024 * 1024
+            resource.setrlimit(resource.RLIMIT_AS, (ceiling, ceiling))
+
+        result = subprocess.run(
+            [worker, "__scan-worker"], preexec_fn=restrict_address_space,
+            input=b"invalid", capture_output=True, timeout=5,
+        )
+    assert result.returncode == 1 and not result.stdout, result.returncode
+    print("PASS missing sandbox or unavailable limits prevent a ZIP verdict", flush=True)
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -317,6 +377,7 @@ def main():
             if not target.is_absolute():
                 target = ROOT / "source" / target
             worker = target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
+            sandbox_checks(worker, base)
             test_environment = dict(
                 environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
                 NEXUS_TEST_STORAGE_DIR=str(base / "scan-test-objects"),

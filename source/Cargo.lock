@@ -938,6 +938,7 @@ version = "0.1.0"
 dependencies = [
  "askama",
  "axum",
+ "libc",
  "nexus-market",
  "nexus-people",
  "roxmltree",
@@ -947,6 +948,7 @@ dependencies = [
  "subtle",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
