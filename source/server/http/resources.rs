@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use axum::{
     Form,
     body::Bytes,
@@ -9,6 +11,8 @@ use nexus_market::resources::Review;
 use serde::Deserialize;
 use tokio::sync::OwnedSemaphorePermit;
 use uuid::Uuid;
+
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 use crate::{
     app::App,
@@ -104,44 +108,51 @@ pub async fn upload(
     app.resources.draft(owner, resource).await?;
     let _permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
 
-    // CSRF проверяется до чтения файла. Форма всегда отправляет скрытое поле первым.
-    let csrf = data
-        .next_field()
-        .await
-        .map_err(multipart_error)?
-        .filter(|field| field.name() == Some("csrf"))
-        .ok_or(AppError::Csrf)?;
-    let mut csrf = csrf;
-    let mut submitted = Vec::new();
-    while let Some(chunk) = csrf.chunk().await.map_err(multipart_error)? {
-        if submitted.len() + chunk.len() > 64 {
-            return Err(AppError::Csrf);
+    // Время ограничивает всю форму, а не только промежутки между её фрагментами.
+    // Поэтому даже клиент, медленно присылающий байты, освобождает слот передачи.
+    let bytes = tokio::time::timeout(UPLOAD_TIMEOUT, async {
+        // CSRF проверяется до чтения файла. Форма всегда отправляет скрытое поле первым.
+        let csrf = data
+            .next_field()
+            .await
+            .map_err(multipart_error)?
+            .filter(|field| field.name() == Some("csrf"))
+            .ok_or(AppError::Csrf)?;
+        let mut csrf = csrf;
+        let mut submitted = Vec::new();
+        while let Some(chunk) = csrf.chunk().await.map_err(multipart_error)? {
+            if submitted.len() + chunk.len() > 64 {
+                return Err(AppError::Csrf);
+            }
+            submitted.extend_from_slice(&chunk);
         }
-        submitted.extend_from_slice(&chunk);
-    }
-    drop(csrf);
-    let submitted = std::str::from_utf8(&submitted).map_err(|_| AppError::Csrf)?;
-    check_csrf(&token, submitted)?;
+        drop(csrf);
+        let submitted = std::str::from_utf8(&submitted).map_err(|_| AppError::Csrf)?;
+        check_csrf(&token, submitted)?;
 
-    let mut file = data
-        .next_field()
-        .await
-        .map_err(multipart_error)?
-        .filter(|field| field.name() == Some("archive") && field.file_name().is_some())
-        .ok_or(AppError::Invalid("Выберите ZIP-архив."))?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = file.chunk().await.map_err(multipart_error)? {
-        if bytes.len() + chunk.len() > MAX_ARCHIVE {
-            return Err(AppError::TooLarge);
+        let mut file = data
+            .next_field()
+            .await
+            .map_err(multipart_error)?
+            .filter(|field| field.name() == Some("archive") && field.file_name().is_some())
+            .ok_or(AppError::Invalid("Выберите ZIP-архив."))?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = file.chunk().await.map_err(multipart_error)? {
+            if bytes.len() + chunk.len() > MAX_ARCHIVE {
+                return Err(AppError::TooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
         }
-        bytes.extend_from_slice(&chunk);
-    }
-    drop(file);
-    if bytes.is_empty() || data.next_field().await.map_err(multipart_error)?.is_some() {
-        return Err(AppError::Invalid(
-            "Форма должна содержать один непустой ZIP-архив.",
-        ));
-    }
+        drop(file);
+        if bytes.is_empty() || data.next_field().await.map_err(multipart_error)?.is_some() {
+            return Err(AppError::Invalid(
+                "Форма должна содержать один непустой ZIP-архив.",
+            ));
+        }
+        Ok::<_, AppError>(bytes)
+    })
+    .await
+    .map_err(|_| AppError::UploadTimeout)??;
 
     // Сеанс блокируется до фиксации версии и освобождается при отказе.
     let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;

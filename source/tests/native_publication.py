@@ -9,6 +9,7 @@ import random
 import re
 import secrets
 import sys
+import threading
 import time
 
 from native_accounts import (
@@ -80,6 +81,53 @@ def hidden(guest, public, version):
     guest.get(f"/files/{version}", 404)
 
 
+def slow_uploads_release_slots(author, draft, objects):
+    token = csrf(author, draft)
+    before = set(objects.glob("*.zip")) if objects.exists() else set()
+    connections = []
+    stop = threading.Event()
+    trickle = None
+    try:
+        for _ in range(4):
+            boundary = secrets.token_hex(18)
+            partial = (f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n'
+                       f'{token}\r\n--{boundary}\r\n'
+                       'Content-Disposition: form-data; name="archive"; filename="mta.zip"\r\n'
+                       'Content-Type: application/zip\r\n\r\nP').encode()
+            connection = HTTPConnection("127.0.0.1", author.port, timeout=75)
+            connections.append(connection)
+            connection.putrequest("POST", draft + "/versions")
+            connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
+            connection.putheader("Content-Length", str(len(partial) + 4096))
+            connection.putheader("Cookie", "; ".join(f"{key}={value}" for key, value in author.cookies.items()))
+            connection.putheader("Origin", f"http://127.0.0.1:{author.port}")
+            connection.endheaders()
+            connection.send(partial)
+        # Один клиент продолжает слать данные: срок должен быть общим, а не idle timeout.
+        def send_trickle():
+            while not stop.wait(2):
+                try:
+                    connections[0].send(b"x")
+                except OSError:
+                    return
+        trickle = threading.Thread(target=send_trickle, daemon=True)
+        trickle.start()
+        time.sleep(2)
+        upload(author, draft, zip_fixture(valid=True), expected=429)
+        for connection in connections:
+            response = connection.getresponse()
+            assert response.status == 408, response.status
+            response.read()
+        assert set(objects.glob("*.zip")) == before
+    finally:
+        stop.set()
+        if trickle:
+            trickle.join(timeout=5)
+        for connection in connections:
+            connection.close()
+    print("PASS stalled uploads time out, release transfer slots and leave no files", flush=True)
+
+
 def publish(port, mailbox, environment):
     author, moderator, guest = (Client(port) for _ in range(3))
     register(author, "alice", mailbox)
@@ -101,6 +149,8 @@ def publish(port, mailbox, environment):
     assert TITLE not in guest.get("/market")
     guest.get(public, 404)
     moderator.get(draft, 404)
+
+    slow_uploads_release_slots(author, draft, Path(environment["NEXUS_STORAGE_DIR"]))
 
     invalid = upload(author, draft, zip_fixture(valid=False))
     assert "meta.xml" in wait_state(author, draft, invalid, "rejected")

@@ -116,6 +116,7 @@ pub enum AppError {
     Mailbox,
     Forbidden,
     TooLarge,
+    UploadTimeout,
     PublicationConflict,
     Quota,
     Archive,
@@ -183,6 +184,10 @@ impl IntoResponse for AppError {
             Self::TooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "ZIP не должен превышать 16 МиБ.",
+            ),
+            Self::UploadTimeout => (
+                StatusCode::REQUEST_TIMEOUT,
+                "Загрузка заняла больше 60 секунд. Попробуйте ещё раз.",
             ),
             Self::PublicationConflict => (
                 StatusCode::CONFLICT,
