@@ -182,7 +182,7 @@ pub async fn decide(
     if matches!(decision, Review::Approve) {
         let archive = app
             .resources
-            .review_archive(principal.account_id(), id)
+            .approval_archive(principal.account_id(), id)
             .await?;
         let _permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
         app.storage

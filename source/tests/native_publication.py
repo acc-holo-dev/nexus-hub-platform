@@ -149,7 +149,7 @@ def publish(port, mailbox, environment):
     print("PASS ZIP traversal, duplicate case, restricted extensions, XML DTD and corrupted archive rejected", flush=True)
 
     decision = {"decision": "approve", "reason": "Проверка арбитра", "csrf": csrf(moderator, "/cabinet")}
-    moderator.post(f"/admin/moderation/{invalid}/decision", decision, 404)
+    moderator.post(f"/admin/moderation/{invalid}/decision", decision, 409)
 
     payload = zip_fixture(valid=True)
     assert len(payload) > 16 * 1024
