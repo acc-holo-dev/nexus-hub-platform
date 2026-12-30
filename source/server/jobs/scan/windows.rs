@@ -7,6 +7,7 @@ use std::{
     },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
+    time::{Duration, Instant},
 };
 
 use windows_sys::Win32::{
@@ -123,6 +124,66 @@ struct Attributes(Vec<usize>);
 impl Drop for Attributes {
     fn drop(&mut self) {
         unsafe { DeleteProcThreadAttributeList(self.0.as_mut_ptr().cast()) };
+    }
+}
+
+fn cpu_ticks(process: &OwnedHandle) -> io::Result<u64> {
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: дескриптор открыт до возврата, выходные буферы независимы.
+    unsafe {
+        check(GetProcessTimes(
+            process.as_raw_handle(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        ))?;
+    }
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    Ok(ticks(kernel) + ticks(user))
+}
+
+// Windows проверяет пользовательское время Job периодически. Дополнительно
+// ограничиваем сумму времени ядра и приложения, включая последний интервал.
+fn supervise(process: &OwnedHandle, job: &OwnedHandle, probe: bool) -> io::Result<u32> {
+    let start = Instant::now();
+    let handle = process.as_raw_handle();
+    let budget = CPU_SECONDS * 10_000_000;
+    loop {
+        // SAFETY: посредник удерживает оба дескриптора на протяжении ожидания.
+        let finished = match unsafe { WaitForSingleObject(handle, 50) } {
+            WAIT_OBJECT_0 => true,
+            WAIT_TIMEOUT => false,
+            _ => return Err(io::Error::last_os_error()),
+        };
+        let exhausted = cpu_ticks(process)? >= budget;
+        let expired = start.elapsed() >= Duration::from_secs(25);
+        if !finished {
+            if !exhausted && !expired {
+                continue;
+            }
+            unsafe {
+                check(TerminateJobObject(job.as_raw_handle(), 1))?;
+                if WaitForSingleObject(handle, 1_000) != WAIT_OBJECT_0 {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+            }
+        }
+        if expired {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        if probe {
+            eprintln!("cpu_ms={}", cpu_ticks(process)? / 10_000);
+        }
+        if exhausted {
+            return Ok(1);
+        }
+        let mut code = 0;
+        unsafe { check(GetExitCodeProcess(handle, &mut code))? };
+        return Ok(code);
     }
 }
 
@@ -246,36 +307,8 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
             &mut info,
         ))?;
         let _thread = OwnedHandle::from_raw_handle(info.hThread);
-        let _process = OwnedHandle::from_raw_handle(info.hProcess);
-        // Оставляем время на очистку профиля до общего тайм-аута родителя.
-        match WaitForSingleObject(info.hProcess, 25_000) {
-            WAIT_OBJECT_0 => {}
-            WAIT_TIMEOUT => {
-                check(TerminateJobObject(job.as_raw_handle(), 1))?;
-                WaitForSingleObject(info.hProcess, 1_000);
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            _ => return Err(io::Error::last_os_error()),
-        }
-        let mut code = 0;
-        check(GetExitCodeProcess(info.hProcess, &mut code))?;
-        #[cfg(debug_assertions)]
-        if probe {
-            let mut created = FILETIME::default();
-            let mut exited = FILETIME::default();
-            let mut kernel = FILETIME::default();
-            let mut user = FILETIME::default();
-            check(GetProcessTimes(
-                info.hProcess,
-                &mut created,
-                &mut exited,
-                &mut kernel,
-                &mut user,
-            ))?;
-            let ticks = (u64::from(user.dwHighDateTime) << 32) | u64::from(user.dwLowDateTime);
-            eprintln!("cpu_ms={}", ticks / 10_000);
-        }
-        code
+        let process = OwnedHandle::from_raw_handle(info.hProcess);
+        supervise(&process, &job, probe)?
     };
     drop(job);
     drop(dir);
