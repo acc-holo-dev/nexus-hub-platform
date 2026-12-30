@@ -189,7 +189,13 @@ pub async fn upload(
                 return Err(error.into());
             }
             // Неопределённый результат COMMIT требует сохранить файл для сверки.
-            transaction.commit().await.map_err(|_| AppError::Store)?;
+            transaction.commit().await.map_err(|_| {
+                eprintln!(
+                    "Неизвестен результат COMMIT для ZIP {}. Выполните storage audit.",
+                    archive.id
+                );
+                AppError::Store
+            })?;
             Ok(Redirect::to(&format!(
                 "/author/resources/{resource}#version-{}",
                 archive.id
