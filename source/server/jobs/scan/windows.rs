@@ -125,7 +125,9 @@ impl Drop for Attributes {
 pub(super) fn launch(probe: bool) -> io::Result<()> {
     let name = format!("Nexus.Scan.{}", uuid::Uuid::now_v7().simple());
     let mut raw = null_mut();
-    let hr = unsafe { DeriveAppContainerSidFromAppContainerName(wide(Path::new(&name)).as_ptr(), &mut raw) };
+    let hr = unsafe {
+        DeriveAppContainerSidFromAppContainerName(wide(Path::new(&name)).as_ptr(), &mut raw)
+    };
     if hr < 0 {
         return Err(io::Error::from_raw_os_error(hr));
     }
@@ -152,7 +154,11 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
             GetStdHandle(STD_ERROR_HANDLE),
         ];
         for handle in handles {
-            check(SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT))?;
+            check(SetHandleInformation(
+                handle,
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            ))?;
         }
         let mut size = 0;
         InitializeProcThreadAttributeList(null_mut(), 3, 0, &mut size);
@@ -164,9 +170,21 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
         check(InitializeProcThreadAttributeList(list, 3, 0, &mut size))?;
         let _attributes = Attributes(buffer);
         for (key, data, length) in [
-            (PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, (&raw const caps).cast(), size_of_val(&caps)),
-            (PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles.as_ptr().cast(), size_of_val(&handles)),
-            (PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs.as_ptr().cast(), size_of_val(&jobs)),
+            (
+                PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                (&raw const caps).cast(),
+                size_of_val(&caps),
+            ),
+            (
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                handles.as_ptr().cast(),
+                size_of_val(&handles),
+            ),
+            (
+                PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                jobs.as_ptr().cast(),
+                size_of_val(&jobs),
+            ),
         ] {
             check(UpdateProcThreadAttribute(
                 list,
