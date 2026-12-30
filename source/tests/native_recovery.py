@@ -83,6 +83,7 @@ class CommitRelay(socketserver.BaseRequestHandler):
 
 
 def partial_write(payload):
+    before = set(objects.glob("*.zip"))
     (base / "fixture.zip").write_bytes(payload)
     result = subprocess.run(
         ["cargo", "test", "--locked", "--bin", "nexus-hub", "interrupted_zip_fixture",
@@ -91,7 +92,7 @@ def partial_write(payload):
         capture_output=True, timeout=180,
     )
     assert result.returncode != 0
-    partial, = objects.glob("*.zip")
+    partial, = set(objects.glob("*.zip")) - before
     assert partial.read_bytes() == payload[:len(payload) // 2]
     return partial
 
