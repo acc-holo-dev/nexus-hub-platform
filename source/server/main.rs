@@ -12,8 +12,19 @@ use nexus_market::resources::Resources;
 use nexus_people::identity::Identity;
 use tokio::net::TcpListener;
 
+fn main() {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "__scan-worker" {
+        if jobs::scan::worker().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    runtime_main();
+}
+
 #[tokio::main]
-async fn main() {
+async fn runtime_main() {
     if let Err(error) = run().await {
         eprintln!("NEXUS HUB · {error}");
         std::process::exit(1);

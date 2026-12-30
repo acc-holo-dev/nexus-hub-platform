@@ -1,19 +1,27 @@
 use std::{
     collections::BTreeMap,
-    io::{self, Cursor, Read},
+    io::{self, Cursor, Read, Write},
+    path::Path,
+    process::Stdio,
     time::Duration,
 };
 
 use nexus_market::resources::{Error, Resources, ScanClaim};
-use tokio::sync::watch;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command,
+    sync::watch,
+};
 use zip::{CompressionMethod, ZipArchive};
 
-use crate::storage::Storage;
+use crate::storage::{MAX_ARCHIVE, Storage};
 
 const MAX_FILES: usize = 256;
 const MAX_ENTRY: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL: u64 = 64 * 1024 * 1024;
 const MAX_META: u64 = 128 * 1024;
+const WORKER_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_WORKER_REPLY: u64 = 1024;
 
 pub async fn work(resources: Resources, storage: Storage, mut stop: watch::Receiver<bool>) {
     let mut timer = tokio::time::interval(Duration::from_millis(500));
@@ -34,11 +42,23 @@ pub async fn work(resources: Resources, storage: Storage, mut stop: watch::Recei
 }
 
 async fn scan_one(resources: &Resources, storage: &Storage) -> Result<(), Error> {
+    scan_one_using(resources, storage, None).await
+}
+
+async fn scan_one_using(
+    resources: &Resources,
+    storage: &Storage,
+    executable: Option<&Path>,
+) -> Result<(), Error> {
     let Some(claim) = resources.claim_scan().await? else {
         return Ok(());
     };
-    match scan_archive(storage, &claim).await {
-        Ok(verdict) => claim.finish(verdict).await,
+    match scan_archive(storage, &claim, executable).await {
+        Ok(verdict) => {
+            claim
+                .finish(verdict.as_ref().map(|_| ()).map_err(String::as_str))
+                .await
+        }
         Err(()) => {
             eprintln!("Не удалось проверить файл из карантина. Проверка будет повторена.");
             claim.retry().await
@@ -49,11 +69,84 @@ async fn scan_one(resources: &Resources, storage: &Storage) -> Result<(), Error>
 async fn scan_archive(
     storage: &Storage,
     claim: &ScanClaim,
-) -> Result<Result<(), &'static str>, ()> {
+    override_executable: Option<&Path>,
+) -> Result<Result<(), String>, ()> {
     let bytes = storage.read(&claim.archive).await.map_err(|_| ())?;
-    tokio::task::spawn_blocking(move || validate(&bytes))
-        .await
-        .map_err(|_| ())
+    #[cfg(not(test))]
+    let executable = std::env::current_exe().map_err(|_| ())?;
+    // В тесте путь задаётся только для одноразового тестового процесса.
+    #[cfg(test)]
+    let executable = std::env::var_os("NEXUS_TEST_WORKER_PATH")
+        .map(std::path::PathBuf::from)
+        .ok_or(())?;
+    let mut command = Command::new(override_executable.unwrap_or(&executable));
+    command.arg("__scan-worker");
+    run_worker(command, &bytes, WORKER_TIMEOUT).await
+}
+
+/// Дочерний процесс получает только архив через stdin; доступ к файловой системе ОС
+/// остаётся прежним, поэтому эта граница сама по себе не является песочницей.
+async fn run_worker(
+    mut command: Command,
+    bytes: &[u8],
+    deadline: Duration,
+) -> Result<Result<(), String>, ()> {
+    command
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let mut child = command.spawn().map_err(|_| ())?;
+    let mut input = child.stdin.take().ok_or(())?;
+    let output = child.stdout.take().ok_or(())?;
+    tokio::time::timeout(deadline, async move {
+        input.write_all(bytes).await.map_err(|_| ())?;
+        drop(input);
+        let mut reply = Vec::new();
+        output
+            .take(MAX_WORKER_REPLY + 1)
+            .read_to_end(&mut reply)
+            .await
+            .map_err(|_| ())?;
+        let status = child.wait().await.map_err(|_| ())?;
+        if reply.len() as u64 > MAX_WORKER_REPLY {
+            return Err(());
+        }
+        match status.code() {
+            Some(0) if reply == b"OK" => Ok(Ok(())),
+            Some(2) => {
+                let reason = String::from_utf8(reply).map_err(|_| ())?;
+                if reason.is_empty() || reason.chars().any(char::is_control) {
+                    return Err(());
+                }
+                Ok(Err(reason))
+            }
+            _ => Err(()),
+        }
+    })
+    .await
+    .map_err(|_| ())?
+}
+
+/// Запускается только в отдельном процессе, без базы и сетевого слушателя.
+pub fn worker() -> io::Result<()> {
+    let mut bytes = Vec::new();
+    io::stdin()
+        .lock()
+        .take((MAX_ARCHIVE + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.is_empty() || bytes.len() > MAX_ARCHIVE {
+        return Err(io::Error::other("Недопустимый размер архива."));
+    }
+    match validate(&bytes) {
+        Ok(()) => io::stdout().write_all(b"OK"),
+        Err(reason) => {
+            io::stdout().write_all(reason.as_bytes())?;
+            io::stdout().flush()?;
+            std::process::exit(2);
+        }
+    }
 }
 
 fn validate(bytes: &[u8]) -> Result<(), &'static str> {
@@ -255,14 +348,48 @@ fn validate_meta(
 
 #[cfg(test)]
 mod tests {
-    use std::{io::Write, path::PathBuf};
+    use std::{io::Write, path::PathBuf, time::Duration};
 
     use nexus_market::resources::Resources;
     use nexus_people::identity::{Identity, Login, Token};
     use sqlx::postgres::PgPoolOptions;
     use zip::write::SimpleFileOptions;
 
-    use super::{Storage, scan_one};
+    use super::{Storage, run_worker, scan_one, scan_one_using};
+
+    #[test]
+    #[ignore]
+    fn hung_worker_fixture() {
+        std::thread::sleep(Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn worker_timeout_and_unexpected_exit_are_fail_closed() {
+        let exe = std::env::current_exe().unwrap();
+        let mut hanging = tokio::process::Command::new(&exe);
+        hanging.args([
+            "--ignored",
+            "--exact",
+            "jobs::scan::tests::hung_worker_fixture",
+            "--nocapture",
+        ]);
+        let start = std::time::Instant::now();
+        assert!(
+            run_worker(hanging, b"zip", Duration::from_millis(300))
+                .await
+                .is_err()
+        );
+        assert!(start.elapsed() >= Duration::from_millis(250));
+        assert!(start.elapsed() < Duration::from_secs(5));
+
+        let mut malformed = tokio::process::Command::new(exe);
+        malformed.arg("--not-a-real-test-option");
+        assert!(
+            run_worker(malformed, b"zip", Duration::from_secs(5))
+                .await
+                .is_err()
+        );
+    }
 
     #[tokio::test]
     async fn storage_retry_survives_missing_file_and_does_not_block_queue() {
@@ -368,6 +495,26 @@ mod tests {
         assert_eq!(state, "pending_review");
 
         std::fs::rename(&backup, &file).unwrap();
+        sqlx::query("UPDATE market.versions SET scan_retry_at = now() WHERE id = $1")
+            .bind(first.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Недоступный бинарник не может превратить архив в проверенный.
+        scan_one_using(
+            &market,
+            &storage,
+            Some(&PathBuf::from(&directory).join("missing-worker")),
+        )
+        .await
+        .unwrap();
+        let (state, failures): (String, i32) =
+            sqlx::query_as("SELECT state, scan_failures FROM market.versions WHERE id = $1")
+                .bind(first.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((state.as_str(), failures), ("quarantine", 2));
         sqlx::query("UPDATE market.versions SET scan_retry_at = now() WHERE id = $1")
             .bind(first.id)
             .execute(&pool)

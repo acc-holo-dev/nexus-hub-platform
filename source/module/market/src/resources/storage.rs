@@ -39,7 +39,7 @@ impl ScanClaim {
         Ok(())
     }
 
-    pub async fn finish(mut self, result: Result<(), &'static str>) -> Result<(), Error> {
+    pub async fn finish(mut self, result: Result<(), &str>) -> Result<(), Error> {
         let (state, reason) = match result {
             Ok(()) => ("pending_review", ""),
             Err(reason) => ("rejected", reason),
