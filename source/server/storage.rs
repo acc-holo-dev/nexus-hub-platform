@@ -286,10 +286,12 @@ mod tests {
             let storage = storage.clone();
             async move {
                 let mut transaction = pool.begin().await.unwrap();
-                sqlx::query("SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE")
-                    .execute(&mut *transaction)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+                )
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
                 assert!(started_tx.send(()).is_ok());
                 release_rx.await.unwrap();
                 let archive = storage.save(b"completed archive".to_vec()).await.unwrap();
@@ -306,19 +308,29 @@ mod tests {
             let pool = pool.clone();
             async move {
                 let mut transaction = pool.begin().await.unwrap();
-                sqlx::query("SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE")
-                    .execute(&mut *transaction)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+                )
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
                 transaction.rollback().await.unwrap();
             }
         });
-        assert!(tokio::time::timeout(Duration::from_millis(250), &mut competing).await.is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), &mut competing)
+                .await
+                .is_err()
+        );
         let mut drain = tokio::spawn({
             let storage = storage.clone();
             async move { storage.drain_transfers().await.unwrap() }
         });
-        assert!(tokio::time::timeout(Duration::from_millis(250), &mut drain).await.is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), &mut drain)
+                .await
+                .is_err()
+        );
         assert!(release_tx.send(()).is_ok());
         let archive = tokio::time::timeout(Duration::from_secs(10), written_rx)
             .await
@@ -332,7 +344,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(std::fs::read(storage.path(archive.id)).unwrap(), b"completed archive");
+        assert_eq!(
+            std::fs::read(storage.path(archive.id)).unwrap(),
+            b"completed archive"
+        );
         pool.close().await;
     }
 }
