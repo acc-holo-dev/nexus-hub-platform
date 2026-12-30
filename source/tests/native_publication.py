@@ -451,6 +451,9 @@ def publish(port, mailbox, environment):
     assert headers["X-Nexus-Antivirus"] == "not-scanned" and body == b""
     print("PASS draft, invalid ZIP rejected, valid ZIP checked, moderator approved, guest downloaded byte-identical ZIP", flush=True)
 
+    run([cargo, "test", "--locked", "--test", "quota_fixture"],
+        cwd=ROOT / "source", env=dict(quota_env, NEXUS_TEST_CATALOG_LOCK="1"), timeout=60)
+    print("PASS catalog lock excludes another connection and releases after rollback", flush=True)
     rescan(environment, public, version, payload)
     revoke = f"/author/versions/{version}/revoke"
     moderator.post(revoke, {"reason": "Чужой ресурс", "csrf": csrf(moderator, "/cabinet")}, 404)

@@ -7,7 +7,7 @@ async fn set_owner_file_limit_for_publication_scenario() {
         return;
     };
     let pool = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3)
         .connect(&url)
         .await
         .unwrap();
@@ -24,6 +24,16 @@ async fn set_owner_file_limit_for_publication_scenario() {
         Some("127.0.0.1"),
         "Ожидается локальная база"
     );
+    if std::env::var_os("NEXUS_TEST_CATALOG_LOCK").is_some() {
+        let resources = nexus_market::resources::Resources::new(pool.clone());
+        let (archive, guard) = resources.due_archive().await.unwrap().unwrap();
+        assert!(resources.due_archive().await.unwrap().is_none());
+        guard.rollback().await.unwrap();
+        let (retry, guard) = resources.due_archive().await.unwrap().unwrap();
+        assert_eq!(archive.id, retry.id);
+        guard.rollback().await.unwrap();
+        return;
+    }
     if std::env::var_os("NEXUS_TEST_REVERT_QUOTA").is_some() {
         let mut transaction = pool.begin().await.unwrap();
         let detected: bool = sqlx::query_scalar(
@@ -34,6 +44,10 @@ async fn set_owner_file_limit_for_publication_scenario() {
         .await
         .unwrap();
         assert!(detected);
+        sqlx::raw_sql(include_str!("review.sql"))
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
         sqlx::query("DROP TABLE market.antivirus_events")
             .execute(&mut *transaction)
             .await
