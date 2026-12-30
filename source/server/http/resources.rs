@@ -194,7 +194,7 @@ pub async fn upload(
                     "Неизвестен результат COMMIT для ZIP {}. Выполните storage audit.",
                     archive.id
                 );
-                AppError::Store
+                AppError::CommitUnknown
             })?;
             Ok(Redirect::to(&format!(
                 "/author/resources/{resource}#version-{}",
