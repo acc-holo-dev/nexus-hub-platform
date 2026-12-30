@@ -8,6 +8,21 @@ permissions:
   contents: read
 
 jobs:
+  architecture:
+    name: Release registry and offline navigation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate release contracts
+        run: python3 doc/release-architecture/verify.py doc/release-architecture
+      - name: Exercise the offline map at 380 and 1280 pixels
+        working-directory: doc/release-architecture
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nav"
+          "$RUNNER_TEMP/nav/bin/python" -m pip install playwright==1.55.0
+          "$RUNNER_TEMP/nav/bin/python" nav-test.py NEXUS-HUB-Release-Registry-1.0.json "$(command -v google-chrome)"
+
   native-startup:
     name: Native scenario · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

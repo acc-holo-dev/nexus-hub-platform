@@ -99,6 +99,25 @@ with tempfile.TemporaryDirectory(prefix="nexus-navigator-") as directory, sync_p
         page.locator("#query").fill("source/module")
         assert page.locator("#results details[open]").count() > 0
         assert page.evaluate("document.documentElement.scrollWidth") <= width
+        if "finance" in data:
+            page.locator("#finance").click()
+            assert listing.count() == len(data["finance"]["steps"]) + 1
+            for step in data["finance"]["steps"]:
+                listing.filter(has_text=step["name"]).click()
+                assert page.locator("#detail h2").inner_text() == step["name"]
+                assert page.locator("#detail ol li").count() == len(step["flow"])
+                for node in page.locator("#detail > details > summary").all():
+                    node.click()
+                assert page.evaluate("document.documentElement.scrollWidth") <= width
+            page.locator("#query").fill("/integrations/payments/")
+            assert listing.count() == 1
+            page.locator("#detail ol button").first.click()
+            assert page.locator("#detail h2").inner_text() == "source/server/http/payment.rs"
+            page.get_by_role("button", name="← Назад").click()
+            assert page.locator("#finance").get_attribute("aria-pressed") == "true"
+            page.locator("#query").press("Escape")
+            listing.last.click()
+            assert page.locator("#detail h2").inner_text() == "После первой демонстрации"
         assert page_errors == [], page_errors
         assert network_requests == [], network_requests
         page.screenshot(path=str(template.with_name(f"nav-preview-{width}.png")), full_page=True)
