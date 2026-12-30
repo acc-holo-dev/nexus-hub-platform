@@ -5,7 +5,7 @@
   <h1>{{ resource.title }}</h1>
   <p class="bio">{{ resource.description }}</p>
   <h2>Новая версия</h2>
-  <p>ZIP до 16 МиБ. Поместите meta.xml в корень архива. Проверка начнётся после загрузки.</p>
+  <p>ZIP до 16 МиБ. Поместите meta.xml в корень архива. После загрузки проверим структуру архива. Антивирусная проверка не выполняется.</p>
   <form method="post" action="/author/resources/{{ resource.id }}/versions" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>ZIP-архив <input name="archive" type="file" accept=".zip,application/zip" required></label>
@@ -16,7 +16,7 @@
   {% for version in versions %}
   <section class="resource-version" id="version-{{ version.id }}" data-state="{{ version.state }}">
     {% if version.state == "quarantine" %}<p>Карантин. Обновите страницу для проверки статуса.</p>{% if version.reason != "" %}<p>{{ version.reason }}</p>{% endif %}
-    {% else if version.state == "pending_review" %}<p>ZIP проверен. Ожидается решение модератора.</p>
+    {% else if version.state == "pending_review" %}<p>Структура ZIP проверена. Ожидается решение модератора.</p>
     {% else if version.state == "published" %}
     <p><a href="/resources/{{ resource.id }}">Опубликованная карточка</a></p>
     <form method="post" action="/author/versions/{{ version.id }}/revoke">

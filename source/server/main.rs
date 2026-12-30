@@ -46,7 +46,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
-                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory"
+                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (blocks serve without a scanner)"
             );
             return Ok(());
         }
@@ -98,6 +98,18 @@ async fn run() -> Result<(), Box<dyn Error>> {
         return Err(
             "Локальная регистрация доступна только на loopback (127.0.0.1 или ::1).".into(),
         );
+    }
+    // Этот режим допустим только на loopback. Нельзя молча понизить
+    // обязательную проверку до структурного разбора даже для старых версий.
+    match env::var("NEXUS_ANTIVIRUS_POLICY") {
+        Err(env::VarError::NotPresent) => {}
+        Ok(policy) if policy == "local-structural" => {}
+        Ok(policy) if policy == "required" => {
+            return Err(
+                "NEXUS_ANTIVIRUS_POLICY=required: антивирус не подключён. Запуск запрещён.".into(),
+            );
+        }
+        _ => return Err("Неизвестный режим NEXUS_ANTIVIRUS_POLICY.".into()),
     }
     let mailbox = env::var_os("NEXUS_MAILBOX_DIR")
         .map(PathBuf::from)
