@@ -16,6 +16,13 @@ use zip::{CompressionMethod, ZipArchive};
 
 use crate::storage::{MAX_ARCHIVE, Storage};
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(windows)]
+mod windows;
+
+const MEMORY: usize = 256 * 1024 * 1024;
+const CPU_SECONDS: u64 = 10;
 const MAX_FILES: usize = 256;
 const MAX_ENTRY: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL: u64 = 64 * 1024 * 1024;
@@ -84,8 +91,7 @@ async fn scan_archive(
     run_worker(command, &bytes, WORKER_TIMEOUT).await
 }
 
-/// Дочерний процесс получает только архив через stdin; доступ к файловой системе ОС
-/// остаётся прежним, поэтому эта граница сама по себе не является песочницей.
+/// Время запуска защиты и передачи по каналам входит в общий бюджет.
 async fn run_worker(
     mut command: Command,
     bytes: &[u8],
@@ -97,6 +103,8 @@ async fn run_worker(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    command.current_dir(std::env::temp_dir());
     let mut child = command.spawn().map_err(|_| ())?;
     let mut input = child.stdin.take().ok_or(())?;
     let output = child.stdout.take().ok_or(())?;
@@ -129,8 +137,36 @@ async fn run_worker(
     .map_err(|_| ())?
 }
 
-/// Запускается только в отдельном процессе, без базы и сетевого слушателя.
-pub fn worker() -> io::Result<()> {
+/// Выполняется до создания среды Tokio и подключения к PostgreSQL.
+pub fn dispatch(mode: &str) -> Option<io::Result<()>> {
+    match mode {
+        "__scan-worker" => Some(isolate(false)),
+        #[cfg(debug_assertions)]
+        "__scan-probe" => Some(isolate(true)),
+        #[cfg(windows)]
+        "__scan-contained" => Some(windows::verify().and_then(|_| worker(false))),
+        #[cfg(all(windows, debug_assertions))]
+        "__scan-contained-probe" => Some(windows::verify().and_then(|_| worker(true))),
+        _ => None,
+    }
+}
+
+fn isolate(probe: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    return windows::launch(probe);
+    #[cfg(target_os = "linux")]
+    return linux::enter().and_then(|_| worker(probe));
+    #[cfg(not(any(windows, target_os = "linux")))]
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+fn worker(probe: bool) -> io::Result<()> {
+    if probe {
+        #[cfg(debug_assertions)]
+        return probe_limits();
+        #[cfg(not(debug_assertions))]
+        return Err(io::ErrorKind::Unsupported.into());
+    }
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
@@ -147,6 +183,32 @@ pub fn worker() -> io::Result<()> {
             std::process::exit(2);
         }
     }
+}
+
+/// Только для нативного сценария debug. Не обрабатывает архивы и не снимает защиту.
+#[cfg(debug_assertions)]
+fn probe_limits() -> io::Result<()> {
+    let mut lines = io::stdin().lock().lines();
+    let path = lines.next().ok_or(io::ErrorKind::UnexpectedEof)??;
+    let port: u16 = lines
+        .next()
+        .ok_or(io::ErrorKind::UnexpectedEof)??
+        .parse()
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
+    if std::fs::File::open(path).err().map(|e| e.kind()) != Some(io::ErrorKind::PermissionDenied)
+        || std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
+        || Vec::<u8>::new().try_reserve_exact(MEMORY + 1).is_ok()
+    {
+        return Err(io::Error::other("Проверка изоляции не пройдена."));
+    }
+    io::stdout().write_all(b"protected")?;
+    io::stdout().flush()?;
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_secs(22) {
+        std::hint::spin_loop();
+    }
+    // До этой точки процесс с действующим лимитом CPU не должен дойти.
+    io::stdout().write_all(b"overrun")
 }
 
 fn validate(bytes: &[u8]) -> Result<(), &'static str> {

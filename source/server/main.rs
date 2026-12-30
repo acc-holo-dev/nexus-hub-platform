@@ -15,8 +15,11 @@ use uuid::Uuid;
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.len() == 1 && args[0] == "__scan-worker" {
-        if jobs::scan::worker().is_err() {
+    if args.len() == 1
+        && let Some(mode) = args[0].to_str()
+        && let Some(result) = jobs::scan::dispatch(mode)
+    {
+        if result.is_err() {
             std::process::exit(1);
         }
         return;
