@@ -1,4 +1,6 @@
 """Exercise the actual startup gate against fresh official databases."""
+from io import BytesIO
+from zipfile import ZipFile
 import os
 import socket
 import subprocess
@@ -22,6 +24,13 @@ with tempfile.TemporaryDirectory() as root:
                 break
             except ConnectionRefusedError:
                 time.sleep(1)
+        with BytesIO() as data:
+            with ZipFile(data, "w") as archive:
+                archive.writestr("meta.xml", "<meta />")
+            payload = data.getvalue()
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
+            conn.sendall(b"zINSTREAM\0" + len(payload).to_bytes(4, "big") + payload + bytes(4))
+            assert conn.makefile("rb").read(1024) == b"stream: OK\0"
         env = dict(os.environ, NEXUS_ANTIVIRUS_POLICY="required", NEXUS_CLAMD_ADDR=f"127.0.0.1:{port}")
         env.pop("NEXUS_MAILBOX_DIR", None)
         result = subprocess.run([server_binary(), "serve"], env=env, capture_output=True, timeout=20)
