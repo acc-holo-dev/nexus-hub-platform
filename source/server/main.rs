@@ -36,7 +36,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [arg] if matches!(arg.as_str(), "--help" | "-h") => {
             println!(
-                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | --help]\n\
+                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
                  NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory"
@@ -46,6 +46,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "migrate" => {
             db::open().await?.close().await;
             println!("Миграции PostgreSQL применены.");
+            return Ok(());
+        }
+        [command, action] if command == "storage" && action == "audit" => {
+            audit_storage().await?;
             return Ok(());
         }
         [command, action, username]
@@ -67,7 +71,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "serve" => {}
         _ => {
             return Err(
-                "Usage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | --help]".into(),
+                "Usage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | --help]".into(),
             );
         }
     }
@@ -140,6 +144,47 @@ async fn run() -> Result<(), Box<dyn Error>> {
     worker.await?;
     pool.close().await;
     result?;
+    Ok(())
+}
+
+async fn audit_storage() -> Result<(), Box<dyn Error>> {
+    let path = match env::var_os("NEXUS_STORAGE_DIR") {
+        Some(path) => PathBuf::from(path),
+        None => env::var_os("NEXUS_MAILBOX_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("Задайте абсолютный NEXUS_STORAGE_DIR или NEXUS_MAILBOX_DIR.")?
+            .join("objects"),
+    };
+    if !path.is_absolute() {
+        return Err("NEXUS_STORAGE_DIR должен быть абсолютным путём.".into());
+    }
+    let storage = storage::Storage::open_existing(path)?;
+    let (pool, _) = db::connect().await?;
+    let mut transaction = pool.begin().await?;
+    let references = Resources::new(pool.clone())
+        .audit_archives(&mut transaction)
+        .await
+        .map_err(|_| "Не удалось прочитать реестр архивов или заблокировать квоты.")?;
+    let report = storage.audit(references).await?;
+    transaction.rollback().await?;
+    pool.close().await;
+    println!(
+        "missing={} orphan={} size_mismatch={} unexpected={}",
+        report.missing.len(),
+        report.orphan.len(),
+        report.size_mismatch.len(),
+        report.unexpected
+    );
+    for id in report.missing {
+        println!("missing {id}");
+    }
+    for id in report.orphan {
+        println!("orphan {id}");
+    }
+    for id in report.size_mismatch {
+        println!("size_mismatch {id}");
+    }
     Ok(())
 }
 

@@ -53,6 +53,26 @@ impl ScanClaim {
 }
 
 impl Resources {
+    /// Общая блокировка не позволяет новым загрузкам менять каталог во время сверки.
+    pub async fn audit_archives(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+    ) -> Result<Vec<(Uuid, i64)>, Error> {
+        let found: Option<bool> = sqlx::query_scalar(
+            "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut **transaction)
+        .await?;
+        if found != Some(true) {
+            return Err(Error::CapacityUnavailable);
+        }
+        Ok(
+            sqlx::query_as("SELECT id, size_bytes FROM market.versions ORDER BY id")
+                .fetch_all(&mut **transaction)
+                .await?,
+        )
+    }
+
     pub async fn create(
         &self,
         transaction: &mut Transaction<'_, Postgres>,

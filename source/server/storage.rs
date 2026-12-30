@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Write},
     path::PathBuf,
@@ -18,8 +19,23 @@ pub struct Storage {
     transfers: Arc<Semaphore>,
 }
 
+pub struct Audit {
+    pub missing: Vec<Uuid>,
+    pub orphan: Vec<Uuid>,
+    pub size_mismatch: Vec<Uuid>,
+    pub unexpected: usize,
+}
+
 impl Storage {
     pub fn open(path: PathBuf) -> io::Result<Self> {
+        Self::open_inner(path, true)
+    }
+
+    pub fn open_existing(path: PathBuf) -> io::Result<Self> {
+        Self::open_inner(path, false)
+    }
+
+    fn open_inner(path: PathBuf, create: bool) -> io::Result<Self> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -27,7 +43,9 @@ impl Storage {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        builder.create(&path)?;
+        if create {
+            builder.create(&path)?;
+        }
         let metadata = fs::symlink_metadata(&path)?;
         if !metadata.file_type().is_dir() {
             return Err(io::Error::other(
@@ -47,6 +65,60 @@ impl Storage {
             directory: Arc::new(path),
             transfers: Arc::new(Semaphore::new(4)),
         })
+    }
+
+    /// Сверка не меняет файлы и не следует по ссылкам.
+    pub async fn audit(&self, references: Vec<(Uuid, i64)>) -> io::Result<Audit> {
+        let directory = self.directory.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut remaining: BTreeMap<Uuid, i64> = references.into_iter().collect();
+            let mut report = Audit {
+                missing: Vec::new(),
+                orphan: Vec::new(),
+                size_mismatch: Vec::new(),
+                unexpected: 0,
+            };
+            for entry in fs::read_dir(directory.as_ref())? {
+                let entry = entry?;
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    report.unexpected += 1;
+                    continue;
+                };
+                let id = name.strip_suffix(".zip").and_then(|value| {
+                    if value.len() != 36
+                        || !value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f' | b'-'))
+                    {
+                        return None;
+                    }
+                    Uuid::parse_str(value).ok()
+                });
+                let Some(id) = id else {
+                    report.unexpected += 1;
+                    continue;
+                };
+                let metadata = fs::symlink_metadata(entry.path())?;
+                if !metadata.file_type().is_file() {
+                    report.unexpected += 1;
+                    continue;
+                }
+                match remaining.remove(&id) {
+                    Some(expected) if u64::try_from(expected).ok() != Some(metadata.len()) => {
+                        report.size_mismatch.push(id);
+                    }
+                    Some(_) => {}
+                    None => report.orphan.push(id),
+                }
+            }
+            report.missing.extend(remaining.into_keys());
+            report.orphan.sort_unstable();
+            report.size_mismatch.sort_unstable();
+            Ok(report)
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 
     pub fn try_transfer(&self) -> Option<OwnedSemaphorePermit> {
