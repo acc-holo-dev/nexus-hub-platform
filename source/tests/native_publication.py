@@ -85,13 +85,17 @@ def rescan(environment, public, version, payload):
                 headers, body = http_bytes(client, "GET", path, 200)
                 assert scanner.last == body == payload
                 assert headers["X-Nexus-Antivirus"] == "clamav-no-detection"
-                for scanner.reply in (b"stream: test FOUND\0", b"stream: ERROR\0", b"stream: OK"):
+                for scanner.reply in (b"stream: ERROR\0", b"stream: OK"):
                     http_bytes(client, "GET", path, 503)
                 scanner.reply = b"stream: OK\0"
                 for scanner.age in (72 * 3600, -3600):
                     http_bytes(client, "HEAD", f"/files/{version}", 503)
                 scanner.age = 60
                 assert http_bytes(client, "GET", path, 200)[1] == payload
+                scanner.reply = b"stream: test FOUND\0"
+                time.sleep(4)
+                scanner.reply = b"stream: OK\\0"
+                http_bytes(client, "GET", path, 503)
         finally:
             scanner.shutdown()
     print("PASS ClamAV protocol fixture, rescan, detection, errors, database age and recovery", flush=True)

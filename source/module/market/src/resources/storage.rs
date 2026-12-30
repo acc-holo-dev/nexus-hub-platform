@@ -239,3 +239,51 @@ impl Resources {
         .ok_or(Error::NotFound)
     }
 }
+
+impl Resources {
+    pub async fn record_check(
+        &self,
+        archive: &Archive,
+        source: &str,
+        verdict: &str,
+        engine: Option<&str>,
+    ) -> Result<bool, Error> {
+        sqlx::query(
+            "INSERT INTO market.antivirus_events
+             (version_id, sha256, source, verdict, engine_database) VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(archive.id)
+        .bind(&archive.sha256)
+        .bind(source)
+        .bind(verdict)
+        .bind(engine)
+        .execute(&self.0)
+        .await?;
+        self.blocked(archive).await
+    }
+
+    pub async fn blocked(&self, archive: &Archive) -> Result<bool, Error> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM market.antivirus_events WHERE sha256=$1 AND verdict='found')",
+        )
+        .bind(&archive.sha256)
+        .fetch_one(&self.0)
+        .await?)
+    }
+
+    pub async fn due_archive(&self) -> Result<Option<Archive>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT id, size_bytes, sha256 FROM market.versions v
+             LEFT JOIN LATERAL (
+                 SELECT checked_at, verdict FROM market.antivirus_events
+                 WHERE version_id=v.id AND source='catalog'
+                 ORDER BY checked_at DESC LIMIT 1
+             ) last_scan ON true
+             WHERE state='published' AND (checked_at IS NULL OR checked_at <= now() -
+                 CASE WHEN verdict='error' THEN interval '5 minutes' ELSE interval '24 hours' END)
+             ORDER BY checked_at NULLS FIRST, id LIMIT 1",
+        )
+        .fetch_optional(&self.0)
+        .await?)
+    }
+}

@@ -234,7 +234,7 @@ pub async fn decide(
             .read(&archive)
             .await
             .map_err(|_| AppError::Archive)?;
-        check_content(&bytes).await?;
+        check_content(&app, &archive, &bytes).await?;
         // Роль и состояние повторно проверяются в транзакции review.
     }
     let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
@@ -312,7 +312,7 @@ async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError>
         .read(&archive)
         .await
         .map_err(|_| AppError::Archive)?;
-    check_content(&bytes).await?;
+    check_content(&app, &archive, &bytes).await?;
     // Пока файл читался, версия могла быть отозвана или заменена.
     app.resources.download(version).await?;
     Ok(attachment(bytes, permit))
@@ -332,13 +332,17 @@ pub async fn moderator_archive(
         .read(&archive)
         .await
         .map_err(|_| AppError::Archive)?;
-    check_content(&bytes).await?;
+    check_content(&app, &archive, &bytes).await?;
     app.resources.review_archive(actor, id).await?;
     Ok(attachment(bytes, permit))
 }
 
-async fn check_content(bytes: &[u8]) -> Result<(), AppError> {
-    crate::antivirus::scan(bytes)
+async fn check_content(
+    app: &App,
+    archive: &nexus_market::resources::Archive,
+    bytes: &[u8],
+) -> Result<(), AppError> {
+    crate::antivirus::scan(&app.resources, archive, bytes, "access")
         .await
         .map_err(|_| AppError::Archive)
 }
