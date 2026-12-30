@@ -329,6 +329,8 @@ def main():
                 cwd=ROOT / "source", env=test_environment, timeout=180)
             run([cargo, "test", "--locked", "--bin", "nexus-hub", "worker_timeout"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
+            run([cargo, "test", "--locked", "--bin", "nexus-hub", "protected_upload"],
+                cwd=ROOT / "source", env=test_environment, timeout=180)
             print("PASS session revocation, concurrent quota, actual storage retry and publication queue", flush=True)
             with site(port, environment, base / "app.log"):
                 cookies = first_run(port, mailbox)
