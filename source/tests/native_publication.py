@@ -1,4 +1,5 @@
 """Verify the MTA publication flow with separate author, moderator and guest clients."""
+from contextlib import contextmanager
 from http.client import HTTPConnection
 from io import BytesIO
 from pathlib import Path
@@ -19,6 +20,36 @@ from native_accounts import (
 )
 
 TITLE = "Первый бесплатный ресурс MTA"
+
+
+@contextmanager
+def exposed_acl(path):
+    # Только одноразовые данные этого сценария. SID не зависит от языка ОС.
+    run(["icacls", str(path), "/grant", "*S-1-1-0:(R)"])
+    try:
+        yield
+    finally:
+        run(["icacls", str(path), "/remove:g", "*S-1-1-0"])
+
+
+def server_binary():
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "source" / "target"))
+    if not target.is_absolute():
+        target = ROOT / "source" / target
+    return target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
+
+
+def check_policy(environment):
+    binary = server_binary()
+    for policy in ("required", "", "unexpected"):
+        result = subprocess.run(
+            [binary, "serve"], cwd=ROOT, timeout=10, capture_output=True,
+            env=dict(environment, NEXUS_ANTIVIRUS_POLICY=policy, NEXUS_LISTEN="127.0.0.1:0"),
+        )
+        assert result.returncode != 0 and b"NEXUS_ANTIVIRUS_POLICY" in result.stderr
+        assert b"NEXUS HUB listening" not in result.stdout
+        assert not Path(environment["NEXUS_STORAGE_DIR"]).exists()
+    print("PASS required, empty and unknown antivirus policies prevent startup", flush=True)
 
 
 def zip_fixture(valid):
@@ -219,7 +250,9 @@ def publish(port, mailbox, environment):
     run([cargo, "test", "--locked", "--test", "quota_fixture"],
         cwd=ROOT / "source", env=quota_env, timeout=180)
     version = upload(author, draft, payload)
-    wait_state(author, draft, version, "pending_review")
+    pending = wait_state(author, draft, version, "pending_review")
+    assert "Структура ZIP проверена" in pending and "Антивирусная проверка не выполняется" in pending
+    assert "Антивирусная проверка не выполнялась" in moderator.get("/admin/moderation")
     hidden(guest, public, version)
     assert TITLE in moderator.get("/admin/moderation")
     author.post(f"/admin/moderation/{version}/decision", dict(decision, csrf=csrf(author, draft)), 403)
@@ -229,15 +262,35 @@ def publish(port, mailbox, environment):
     author.get(f"/admin/moderation/{version}/archive", 404)
     run(launcher + ["moderator", "revoke", "alice"], cwd=ROOT, env=environment)
     moderator.get(f"/author/resources/{resource_id}", 404)
-    _, review_copy = http_bytes(moderator, "GET", f"/admin/moderation/{version}/archive", 200)
-    assert review_copy == payload
+    review_headers, review_copy = http_bytes(moderator, "GET", f"/admin/moderation/{version}/archive", 200)
+    assert review_copy == payload and review_headers["X-Nexus-Antivirus"] == "not-scanned"
     stored = Path(environment["NEXUS_STORAGE_DIR"]) / f"{version}.zip"
     audit = launcher + ["storage", "audit"]
+    if WINDOWS:
+        with exposed_acl(objects):
+            startup = subprocess.run(
+                [server_binary(), "serve"], cwd=ROOT, timeout=10, capture_output=True,
+                env=dict(environment, NEXUS_LISTEN="127.0.0.1:0"),
+            )
+            assert startup.returncode != 0 and b"Windows ACL" in startup.stderr
+            failure = subprocess.run(audit, cwd=ROOT, env=environment, capture_output=True, timeout=60)
+            assert failure.returncode != 0 and b"Windows ACL" in failure.stderr
+            before = set(objects.iterdir())
+            upload(author, draft, payload, expected=503)
+            assert set(objects.iterdir()) == before
+        with exposed_acl(stored):
+            failure = subprocess.run(audit, cwd=ROOT, env=environment, capture_output=True, timeout=60)
+            assert failure.returncode != 0 and b"Windows ACL" in failure.stderr
+            moderator.get(f"/admin/moderation/{version}/archive", 503)
+            moderator.post(f"/admin/moderation/{version}/decision", decision, 503)
+            hidden(guest, public, version)
+            assert stored.read_bytes() == payload
+        print("PASS Windows refuses broad directory and object ACLs without changing ZIP", flush=True)
     output = run(audit, cwd=ROOT, env=environment)
     assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
     assert b"hash_mismatch=0" in output
     stage = objects.parent / "isolated-objects"
-    stage.mkdir(mode=0o700)
+    assert stage.is_dir()
 
     def isolate(object_id, directory):
         return subprocess.run(launcher + ["storage", "isolate", object_id, str(directory)],
@@ -266,6 +319,11 @@ def publish(port, mailbox, environment):
         assert denied.returncode != 0 and target.read_bytes() == b"existing"
         assert orphan.read_bytes() == b"orphan data"
         target.unlink()
+        if WINDOWS:
+            with exposed_acl(stage):
+                denied = isolate(orphan_id, stage)
+                assert denied.returncode != 0 and b"Windows ACL" in denied.stderr
+                assert not target.exists() and orphan.read_bytes() == b"orphan data"
         denied = isolate(orphan_id, extra)
         assert denied.returncode != 0 and orphan.read_bytes() == b"orphan data"
         if not WINDOWS:
@@ -279,7 +337,7 @@ def publish(port, mailbox, environment):
             finally:
                 symlink.unlink()
         result = isolate(orphan_id, stage)
-        assert result.returncode == 0 and f"isolated {orphan_id}".encode() in result.stdout
+        assert result.returncode == 0 and f"isolated {orphan_id}".encode() in result.stdout, result.stderr
         assert not orphan.exists() and target.read_bytes() == b"orphan data"
         result = isolate(orphan_id, stage)
         assert result.returncode != 0 and target.read_bytes() == b"orphan data"
@@ -328,13 +386,20 @@ def publish(port, mailbox, environment):
     stored.write_bytes(payload)
     assert moderator.post(f"/admin/moderation/{version}/decision", decision) == "/admin/moderation"
     assert TITLE in guest.get("/market")
-    assert TITLE in guest.get(public)
+    card = guest.get(public)
+    assert TITLE in card and "Антивирусная проверка не выполнялась" in card
+    if WINDOWS:
+        with exposed_acl(stored):
+            http_bytes(guest, "GET", public + "/download", 503)
+            http_bytes(guest, "HEAD", f"/files/{version}", 503)
+        print("PASS Windows ACL change blocks guest GET and HEAD until restored", flush=True)
     headers, downloaded = http_bytes(guest, "GET", public + "/download", 200)
-    assert downloaded == payload
+    assert downloaded == payload and headers["X-Nexus-Antivirus"] == "not-scanned"
     assert headers["Content-Type"] == "application/zip"
     assert headers["Content-Disposition"].startswith("attachment;")
     assert http_bytes(guest, "GET", f"/files/{version}", 200)[1] == payload
-    assert http_bytes(guest, "HEAD", f"/files/{version}", 200)[1] == b""
+    headers, body = http_bytes(guest, "HEAD", f"/files/{version}", 200)
+    assert headers["X-Nexus-Antivirus"] == "not-scanned" and body == b""
     print("PASS draft, invalid ZIP rejected, valid ZIP checked, moderator approved, guest downloaded byte-identical ZIP", flush=True)
 
     revoke = f"/author/versions/{version}/revoke"
@@ -362,6 +427,12 @@ def main():
             port = free_port()
         try:
             postgres.start()
+            check_policy(environment)
+            environment["NEXUS_ANTIVIRUS_POLICY"] = "local-structural"
+            # Создаём отдельную приватную папку тем же кодом, что и хранилище.
+            staging = dict(environment, NEXUS_STORAGE_DIR=str(base / "isolated-objects"))
+            with site(free_port(), staging, base / "staging.log"):
+                pass
             with site(port, environment, base / "application.log"):
                 public, draft, version, cookies = publish(port, mailbox, environment)
             # Имитируем базу версии 0003 с существующими пользователями и версиями.

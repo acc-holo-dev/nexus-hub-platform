@@ -349,6 +349,10 @@ fn attachment(bytes: Vec<u8>, permit: OwnedSemaphorePermit) -> Response {
         [
             (header::CONTENT_TYPE, "application/zip"),
             (
+                header::HeaderName::from_static("x-nexus-antivirus"),
+                "not-scanned",
+            ),
+            (
                 header::CONTENT_DISPOSITION,
                 "attachment; filename=\"mta-resource.zip\"",
             ),
