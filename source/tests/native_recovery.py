@@ -1,5 +1,9 @@
 """Linux only. Run against a new disposable PostgreSQL cluster and bounded tmpfs."""
 import os
+import select
+import socket
+import socketserver
+import threading
 import subprocess
 import sys
 import time
@@ -52,6 +56,76 @@ def trigger(body, deferred=False):
 def clear():
     sql("DROP TRIGGER test_failure ON market.versions;")
     assert sql("SELECT count(*) FROM market.versions;") == b"0"
+
+
+class CommitRelay(socketserver.BaseRequestHandler):
+    """Only for this disposable loopback cluster. Never log traffic."""
+    def handle(self):
+        with socket.create_connection(("127.0.0.1", pg.port)) as database:
+            database.settimeout(None)
+            while True:
+                ready, _, _ = select.select([self.request, database], [], [], 30)
+                if not ready:
+                    return
+                for source in ready:
+                    data = source.recv(65536)
+                    if not data:
+                        return
+                    if source is database:
+                        # PostgreSQL CommandComplete, length 11, COMMIT plus NUL.
+                        if self.server.armed.is_set() and b"C\x00\x00\x00\x0bCOMMIT\0" in data:
+                            self.server.armed.clear()
+                            self.server.dropped.set()
+                            return
+                        self.request.sendall(data)
+                    else:
+                        database.sendall(data)
+
+
+def partial_write(payload):
+    (base / "fixture.zip").write_bytes(payload)
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--bin", "nexus-hub", "interrupted_zip_fixture",
+         "--", "--ignored"], cwd=Path(__file__).resolve().parents[1],
+        env=dict(os.environ, NEXUS_TEST_PARTIAL_WRITE=str(objects)),
+        capture_output=True, timeout=180,
+    )
+    assert result.returncode != 0
+    partial, = objects.glob("*.zip")
+    assert partial.read_bytes() == payload[:len(payload) // 2]
+    return partial
+
+
+def lost_ack(author, draft, payload):
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), CommitRelay) as relay:
+        relay.daemon_threads = True
+        relay.armed = threading.Event()
+        relay.dropped = threading.Event()
+        threading.Thread(target=relay.serve_forever, daemon=True).start()
+        env["NEXUS_DATABASE_URL"] = pg.dsn.replace(
+            f":{pg.port}/", f":{relay.server_address[1]}/") + "?sslmode=disable"
+        try:
+            with serve():
+                trigger("PERFORM pg_sleep(2);", deferred=True)
+                with ThreadPoolExecutor(1) as executor:
+                    request = executor.submit(upload, author, draft, payload, 503)
+                    for _ in range(60):
+                        if sql("SELECT count(*) FROM pg_stat_activity WHERE usename='nexus_test' AND wait_event='PgSleep';") == b"1":
+                            relay.armed.set()
+                            break
+                        time.sleep(0.02)
+                    request.result()
+                assert relay.dropped.is_set()
+                sql("DROP TRIGGER test_failure ON market.versions;")
+                version = sql("SELECT id FROM market.versions;").decode()
+                assert (objects / f"{version}.zip").read_bytes() == payload
+                assert version.encode() in (base / "app.log").read_bytes()
+        finally:
+            env["NEXUS_DATABASE_URL"] = pg.dsn
+            relay.shutdown()
+    pg.stop()
+    pg.start()
+    return version
 
 
 def recover():
@@ -109,14 +183,20 @@ def recover():
     pg.start()
     files = list(objects.glob("*.zip"))
     assert len(files) == 2 and all(path.read_bytes() == payload for path in files)
+    partial = partial_write(payload)
+    files.append(partial)
+    version = lost_ack(author, draft, payload)
     report = run([binary, "storage", "audit"], env=env)
-    assert b"missing=0 orphan=2" in report
+    assert b"missing=0 orphan=3" in report and b"hash_mismatch=0" in report
     with serve():
         for path in files:
             Client(port).get(f"/files/{path.stem}", 404)
             assert f"orphan {path.stem}".encode() in report
-        version = upload(author, draft, payload)
         wait_state(author, draft, version, "pending_review")
+        before = set(objects.glob("*.zip"))
+        upload(author, draft, payload, expected=409)
+        assert before == set(objects.glob("*.zip"))
+        print("PASS partial ZIP hidden, successful COMMIT response dropped, restart and duplicate refused", flush=True)
         Client(port).get(f"/files/{version}", 404)
         assert sql("SELECT count(*) FROM market.versions;") == b"1"
     print("PASS SIGKILL before commit, restart, private orphans and retry", flush=True)

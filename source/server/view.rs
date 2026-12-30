@@ -120,6 +120,7 @@ pub enum AppError {
     PublicationConflict,
     Quota,
     Archive,
+    CommitUnknown,
 }
 
 impl From<IdentityError> for AppError {
@@ -196,6 +197,10 @@ impl IntoResponse for AppError {
             Self::Quota => (
                 StatusCode::CONFLICT,
                 "Недостаточно места для загрузки. Обратитесь к администратору хранилища.",
+            ),
+            Self::CommitUnknown => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Подтверждение загрузки не получено. Обновите список версий перед повторной отправкой.",
             ),
             Self::Archive => (
                 StatusCode::SERVICE_UNAVAILABLE,

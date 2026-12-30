@@ -313,6 +313,11 @@ impl Storage {
                 return Err(error);
             }
             let result = (|| -> io::Result<()> {
+                #[cfg(test)]
+                if std::env::var_os("NEXUS_TEST_PARTIAL_WRITE").is_some() {
+                    file.write_all(&bytes[..bytes.len() / 2])?;
+                    std::process::exit(86);
+                }
                 file.write_all(&bytes)?;
                 file.sync_all()?;
                 #[cfg(unix)]
@@ -386,6 +391,16 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::Storage;
+
+    #[tokio::test]
+    #[ignore]
+    async fn interrupted_zip_fixture() {
+        let path = PathBuf::from(std::env::var_os("NEXUS_TEST_PARTIAL_WRITE").unwrap());
+        let storage = Storage::open(path.clone()).unwrap();
+        let data = std::fs::read(path.parent().unwrap().join("fixture.zip")).unwrap();
+        storage.save(data).await.unwrap();
+        panic!("Ожидалось прерывание записи");
+    }
 
     #[tokio::test]
     async fn protected_upload_keeps_lock_after_caller_cancellation() {
