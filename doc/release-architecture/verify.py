@@ -9,7 +9,7 @@ import sys
 
 root=Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).parent
 manifest=root/"NEXUS-HUB-Release-Registry-1.0.json"
-d=json.loads(manifest.read_text())
+d=json.loads(manifest.read_text(encoding="utf-8"))
 f=d["files"]
 tbl=d["dataDictionary"]
 paths={v["path"]:key for key,v in f.items()}
@@ -85,8 +85,23 @@ if (root/"FILES.csv").is_file():
 if (root/"LINKS.csv").is_file():
     with (root/"LINKS.csv").open(encoding="utf-8-sig",newline="") as stream:
         assert {(r["from"],r["to"],r["kind"],r["symbol_or_action"]) for r in csv.DictReader(stream)}==edges
-page=(root/"NEXUS-HUB-Release-Map-1.0.html").read_text()
+page=(root/"NEXUS-HUB-Release-Map-1.0.html").read_text(encoding="utf-8")
 m=re.search(r'<script[^>]+type="application/json"[^>]*>(.*?)</script>',page,re.S)
 assert m and json.loads(m[1])==d,"Offline navigator and schema diverged"
+finance = d["finance"]
+assert len(finance["steps"]) == len({s["issue"] for s in finance["steps"]}) == 6
+assert set(finance["existing"] + finance["later"]) <= set(f)
+for s in finance["steps"]:
+    assert s["flow"] and s["failure"] and s["result"]
+    assert set(s["flow"] + s["related"]) <= set(f), s["issue"]
+routes_md = (root / "ROUTES.md").read_text(encoding="utf-8")
+for row in d["routes"]:
+    if row["direction"] != "P09":
+        continue
+    for op in row["operationPolicies"]:
+        target = "F132" if op["route"].startswith("POST /integrations/") else "F249"
+        assert row["file"] == f[target]["path"]
+        assert any("| " + op["route"] + " |" in line and row["file"] in line for line in routes_md.splitlines())
+assert set(d["directions"]["P09"]["entries"]) >= {"F132","F249","F072","F037","F030"}
 print(f"OK: {len(f)} paths, {len(edges)} edges, {len(packages)} acyclic crates, {len(tbl)} tables, {matches} FK target/order references, {len(all_apis)} route patterns")
 

@@ -96,6 +96,12 @@ dd { font-size: .9rem; white-space: pre-line; }
   #results { height: min(35vh, 270px); min-height: 160px; }
   dl { grid-template-columns: 105px minmax(0, 1fr); }
 }
+.flow { padding: 0; list-style: none; counter-reset: item; }
+.flow li { counter-increment: item; position: relative; padding: 0 0 14px 42px; }
+.flow li::before { content: counter(item,decimal-leading-zero); font: 600 .8rem/28px var(--code); text-align: center; position:absolute; left:0; width:28px; border-radius:50%; color:var(--accent); background:var(--selection); }
+.flow li:not(:last-child)::after { content:""; position:absolute; top:29px; left:13px; bottom:1px; border-left:2px solid var(--selection); }
+.flow p { margin: 3px 0; }
+#results .tree-row { padding-block: 7px; }
 @media print {
   nav, aside, .legend, .control { display: none !important; }
   .grid { display: block; }
@@ -117,6 +123,7 @@ dd { font-size: .9rem; white-space: pre-line; }
     <button type="button" id="diff" aria-pressed="false">Изменения путей</button>
     <button type="button" id="packages" aria-pressed="false">Пакеты</button>
     <button type="button" id="requirements" aria-pressed="false">Требования</button>
+    <button type="button" id="finance" aria-pressed="false">Финансы · 1.0</button>
   </nav>
   <div class="grid">
     <aside aria-label="Поиск и дерево">
@@ -161,6 +168,8 @@ const search = byId("query");
 const filters = Object.fromEntries(["package","status","stage","direction"].map(key => [key, byId(key)]));
 
 const modes = ["target", "main", "diff", "packages", "requirements"];
+if (model.finance) modes.push("finance");
+else byId("finance").hidden = true;
 const roles = new Intl.Collator("ru", {numeric: true});
 const fileIds = Object.keys(files).sort((a, b) => roles.compare(files[a].path, files[b].path));
 const pathIndex = new Map(fileIds.map(id => [files[id].path, id]));
@@ -290,6 +299,7 @@ function records() {
     const text = data.join(" ").toLocaleLowerCase("ru");
     return query.every(word => text.includes(word));
   };
+  if (mode === "finance") return financeIndex().filter(row => matches([row.path,...row.terms]));
   if (mode === "packages") return Object.keys(manifests).sort(roles.compare).filter(key => matches([key, files[canonicalFileId(manifests[key])]?.path])).map(key => ({key,path:key}));
   if (mode === "requirements") return Object.keys(directions).sort(roles.compare).filter(key => matches([key, directions[key].name, directions[key].title, fmt(directions[key].scope)])).map(key => ({key, path:key + " · " + (directions[key].name || directions[key].title || key)}));
   if (mode === "main") return [...mainPaths].sort(roles.compare).filter(path => matches([path])).map(path => ({key:path,path}));
@@ -325,7 +335,7 @@ function drawList() {
   const selectedFile = selectedPath();
   const trie = {folders: new Map(), leaves: []};
   for (const row of visible) {
-    const parts = ["packages", "requirements"].includes(mode) ? [row.path] : row.path.split("/");
+    const parts = ["packages", "requirements", "finance"].includes(mode) ? [row.path] : row.path.split("/");
     let folder = trie;
     for (const name of parts.slice(0, -1)) {
       if (!folder.folders.has(name)) folder.folders.set(name, {folders: new Map(), leaves: []});
@@ -391,10 +401,82 @@ function renderLinks(title, links, backlink = false) {
     if (edge.failure) element(row, "p", "При отказе — " + fmt(edge.failure), "muted");
   }
 }
+const finance = model.finance;
+const steps = finance?.steps || [];
+const stageIds = step => [...step.flow, ...step.related];
+const routesFor = path => (model.routes || []).filter(r => r.file === path).flatMap(r => r.operationPolicies || []);
+function financeIndex() {
+  const rows = steps.map(step => ({
+    key: String(step.issue), path: "#" + step.issue + " · " + step.name,
+    terms: [step.result, step.failure, ...stageIds(step).flatMap(id => [
+      id, files[id].path, ...files[id].tables, ...routesFor(files[id].path).map(r => r.route)
+    ])]
+  }));
+  rows.push({key:"later", path:"Дальнейшее развитие", terms: finance.later.map(id => files[id].path)});
+  return rows;
+}
+function financeFiles(ids, numbered) {
+  const list = element(detail, numbered ? "ol" : "ul", null, numbered ? "flow" : "cards");
+  for (const id of ids) {
+    const row = element(list, "li");
+    refs(row, id);
+    element(row, "p", files[id].purpose, "muted");
+  }
+}
+function drawFinance(key) {
+  const index = steps.findIndex(step => String(step.issue) === key);
+  const step = steps[index];
+  element(detail, "p", "Этап 3 · Тестовый контур · База dev " + finance.base.slice(0,8), "muted");
+  if (!step) {
+    element(detail, "h2", "После первой демонстрации");
+    element(detail, "p", "Дополнительные контракты. Реальные расчёты требуют отдельного допуска.");
+    financeFiles(finance.later, false);
+    return;
+  }
+  element(detail, "h2", step.name);
+  const link = element(detail, "a", "Задача #" + step.issue + " на GitHub");
+  link.href = "https://github.com/acc-holo-dev/nexus-hub-platform/issues/" + step.issue;
+  link.rel = "noreferrer";
+  link.target = "_blank";
+  fields([["Результат",step.result],["Проверка отказа",step.failure],["Зависит от", index ? "#" + steps[index-1].issue : "Архитектура #26"]]);
+  element(detail,"h3","Путь операции");
+  financeFiles(step.flow,true);
+  const tables = new Set(stageIds(step).flatMap(id => files[id].tables));
+  const routes = stageIds(step).flatMap(id => routesFor(files[id].path));
+  for (const [label, items] of [["Связанные HTTP-контракты",routes],["Данные",Array.from(tables)],["Связанные файлы и проверки",step.related]]) {
+    if (!items.length) continue;
+    const block = element(detail, "details", null, "small-group");
+    element(block,"summary",label + " · " + items.length);
+    for (const item of items) {
+      if (typeof item !== "string") {
+        element(block,"code",item.route);
+        element(block,"p",item.permission + " · " + item.condition,"muted");
+      } else if (model.dataDictionary[item]) {
+        const table = model.dataDictionary[item];
+        const node = element(block,"details",null,"small-group");
+        element(node,"summary",item);
+        refs(node,table.writeOwner);
+        element(node,"p",table.columns.join(", "));
+        element(node,"p",table.keys.join(" · "),"muted");
+        element(node,"p",(table.constraints || []).join(" · "));
+      } else refs(element(block,"div"),item);
+    }
+  }
+  element(detail,"p","Связанные контракты показывают весь целевой модуль. Объём задачи определяет её приёмка.","muted");
+  if (index + 1 < steps.length) button(detail,"Далее · " + steps[index+1].name, () => go("finance",String(steps[index+1].issue),false,true),"control");
+}
 function renderFile(id) {
   const file = files[id];
   element(detail, "h2", file.path, "path");
   if (file.purpose) element(detail, "p", file.purpose);
+  const relatedSteps = steps.filter(s => stageIds(s).includes(id));
+  if (relatedSteps.length || finance?.later.includes(id)) {
+    const status = finance.existing.includes(id) ? "Существующая точка интеграции" : "Целевой контракт";
+    element(detail,"p",status + " · Финансы пока в проекте","muted");
+    for (const step of relatedSteps) button(element(detail,"div"), "#" + step.issue + " · "+ step.name, () => go("finance",String(step.issue),false,true));
+    if (finance.later.includes(id)) button(detail,"Дальнейшее развитие",() => go("finance","later",false,true));
+  }
+  fields([["HTTP",routesFor(file.path).map(op => op.route).join("\n")]]);
   fields([
     ["Пакет", file.package], ["Область", file.module || file.area], ["Ответственность", file.owner],
     ["Тип файла", file.type || file.kind], ["Этап", file.stage], ["Публичные точки", file.symbols || file.entryPoints],
@@ -487,6 +569,8 @@ function drawDetails() {
   } else if (mode === "main" || mode === "diff") {
     element(meta, "span", mode === "main" ? "main" : "Исключён из релизного дерева", mode === "main" ? "tag" : "tag removed");
     renderMain(selected, mode === "diff");
+  } else if (mode === "finance") {
+    drawFinance(selected);
   } else if (mode === "packages") {
     renderPackage(selected);
   } else {
