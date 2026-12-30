@@ -195,7 +195,7 @@ async fn session_revocation_and_resource_change_are_serialized() {
     assert!(
         references
             .iter()
-            .any(|(id, size)| *id == last.id && *size == 5)
+            .any(|archive| archive.id == last.id && archive.size_bytes == 5)
     );
     let mut writer = tokio::spawn({
         let pool = pool.clone();
