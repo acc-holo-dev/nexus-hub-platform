@@ -7,7 +7,7 @@ async fn set_owner_file_limit_for_publication_scenario() {
         return;
     };
     let pool = PgPoolOptions::new()
-        .max_connections(1)
+        .max_connections(3)
         .connect(&url)
         .await
         .unwrap();
@@ -34,6 +34,16 @@ async fn set_owner_file_limit_for_publication_scenario() {
         .await
         .unwrap();
         assert!(detected);
+        let resources = nexus_market::resources::Resources::new(pool.clone());
+        sqlx::query("SELECT pg_advisory_xact_lock(7813, 8)")
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+        assert!(resources.due_archive().await.unwrap().is_none());
+        sqlx::raw_sql(include_str!("review.sql"))
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
         sqlx::query("DROP TABLE market.antivirus_events")
             .execute(&mut *transaction)
             .await

@@ -264,15 +264,28 @@ impl Resources {
 
     pub async fn blocked(&self, archive: &Archive) -> Result<bool, Error> {
         Ok(sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM market.antivirus_events WHERE sha256=$1 AND verdict='found')",
+            "SELECT EXISTS(SELECT FROM market.antivirus_events e
+             WHERE sha256=$1 AND verdict='found' AND NOT EXISTS
+             (SELECT FROM market.antivirus_reviews WHERE detection=e.event_id))",
         )
         .bind(&archive.sha256)
         .fetch_one(&self.0)
         .await?)
     }
 
-    pub async fn due_archive(&self) -> Result<Option<Archive>, Error> {
-        Ok(sqlx::query_as(
+    pub async fn due_archive(
+        &self,
+    ) -> Result<Option<(Archive, Transaction<'static, Postgres>)>, Error> {
+        let mut guard = self.0.begin().await?;
+        // Один фоновый обработчик на базу. Отдельный запрос после захвата
+        // блокировки видит результат предыдущего прохода в READ COMMITTED.
+        let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(7813, 8)")
+            .fetch_one(&mut *guard)
+            .await?;
+        if !acquired {
+            return Ok(None);
+        }
+        let archive = sqlx::query_as(
             "SELECT id, size_bytes, sha256 FROM market.versions v
              LEFT JOIN LATERAL (
                  SELECT checked_at, verdict FROM market.antivirus_events
@@ -283,7 +296,8 @@ impl Resources {
                  CASE WHEN verdict='error' THEN interval '5 minutes' ELSE interval '24 hours' END)
              ORDER BY checked_at NULLS FIRST, id LIMIT 1",
         )
-        .fetch_optional(&self.0)
-        .await?)
+        .fetch_optional(&mut *guard)
+        .await?;
+        Ok(archive.map(|item| (item, guard)))
     }
 }

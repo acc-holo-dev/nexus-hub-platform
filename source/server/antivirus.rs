@@ -73,7 +73,7 @@ pub async fn catalog(
             _ = stop.changed() => return,
             _ = tokio::time::sleep(Duration::from_secs(2)) => {}
         }
-        let archive = match resources.due_archive().await {
+        let (archive, _guard) = match resources.due_archive().await {
             Ok(Some(archive)) => archive,
             Ok(None) => continue,
             Err(_) => {
