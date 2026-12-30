@@ -32,11 +32,15 @@ def exposed_acl(path):
         run(["icacls", str(path), "/remove:g", "*S-1-1-0"])
 
 
-def check_policy(environment):
+def server_binary():
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "source" / "target"))
     if not target.is_absolute():
         target = ROOT / "source" / target
-    binary = target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
+    return target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
+
+
+def check_policy(environment):
+    binary = server_binary()
     for policy in ("required", "", "unexpected"):
         result = subprocess.run(
             [binary, "serve"], cwd=ROOT, timeout=10, capture_output=True,
@@ -264,6 +268,11 @@ def publish(port, mailbox, environment):
     audit = launcher + ["storage", "audit"]
     if WINDOWS:
         with exposed_acl(objects):
+            startup = subprocess.run(
+                [server_binary(), "serve"], cwd=ROOT, timeout=10, capture_output=True,
+                env=dict(environment, NEXUS_LISTEN="127.0.0.1:0"),
+            )
+            assert startup.returncode != 0 and b"Windows ACL" in startup.stderr
             failure = subprocess.run(audit, cwd=ROOT, env=environment, capture_output=True, timeout=60)
             assert failure.returncode != 0 and b"Windows ACL" in failure.stderr
             before = set(objects.iterdir())
@@ -314,6 +323,11 @@ def publish(port, mailbox, environment):
         assert denied.returncode != 0 and target.read_bytes() == b"existing"
         assert orphan.read_bytes() == b"orphan data"
         target.unlink()
+        if WINDOWS:
+            with exposed_acl(stage):
+                denied = isolate(orphan_id, stage)
+                assert denied.returncode != 0 and b"Windows ACL" in denied.stderr
+                assert not target.exists() and orphan.read_bytes() == b"orphan data"
         denied = isolate(orphan_id, extra)
         assert denied.returncode != 0 and orphan.read_bytes() == b"orphan data"
         if not WINDOWS:
