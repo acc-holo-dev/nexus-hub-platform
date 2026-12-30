@@ -33,7 +33,8 @@ def run(command, **kwargs):
     # Дочерний сервер Windows может унаследовать PIPE от pg_ctl. Временные
     # файлы позволяют дождаться только утилиты, не дожидаясь закрытия PIPE сервером.
     with TemporaryFile() as stdout, TemporaryFile() as stderr:
-        result = subprocess.run(command, stdout=stdout, stderr=stderr, timeout=60, **kwargs)
+        timeout = kwargs.pop("timeout", 60)
+        result = subprocess.run(command, stdout=stdout, stderr=stderr, timeout=timeout, **kwargs)
         if result.returncode:
             # Never include environment variables, SQL input, cookies, or mailbox URLs.
             stderr.seek(0)
@@ -307,6 +308,12 @@ def main():
             print("PASS native PostgreSQL started with an ordinary database owner", flush=True)
             for _ in range(2):
                 run(launcher + ["migrate"], cwd=ROOT, env=environment)
+            # Проверка удержания блокировки сеанса при изменении ресурсов.
+            test_environment = dict(environment, NEXUS_TEST_DATABASE_URL=postgres.dsn)
+            cargo = "cargo.exe" if WINDOWS else "cargo"
+            run([cargo, "test", "--locked", "--test", "session_transactions"],
+                cwd=ROOT / "source", env=test_environment, timeout=180)
+            print("PASS session revocation and publication changes serialize", flush=True)
             with site(port, environment, base / "app.log"):
                 cookies = first_run(port, mailbox)
             postgres.stop()

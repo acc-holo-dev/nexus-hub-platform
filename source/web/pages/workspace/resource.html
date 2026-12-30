@@ -15,7 +15,7 @@
   {% if versions.is_empty() %}<p>Черновик. Файл ещё не загружен.</p>{% endif %}
   {% for version in versions %}
   <section class="resource-version" id="version-{{ version.id }}" data-state="{{ version.state }}">
-    {% if version.state == "quarantine" %}<p>Карантин. Обновите страницу для проверки статуса.</p>
+    {% if version.state == "quarantine" %}<p>Карантин. Обновите страницу для проверки статуса.</p>{% if version.reason != "" %}<p>{{ version.reason }}</p>{% endif %}
     {% else if version.state == "pending_review" %}<p>ZIP проверен. Ожидается решение модератора.</p>
     {% else if version.state == "published" %}
     <p><a href="/resources/{{ resource.id }}">Опубликованная карточка</a></p>

@@ -13,6 +13,14 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// Блокирует активный сеанс в транзакции вызывающего сценария.
+    pub async fn lock(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+    ) -> Result<(), IdentityError> {
+        lock_current_session(transaction, self).await
+    }
+
     pub fn account_id(&self) -> Uuid {
         self.account_id
     }
