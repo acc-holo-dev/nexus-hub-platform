@@ -94,7 +94,7 @@ def rescan(environment, public, version, payload):
                 assert http_bytes(client, "GET", path, 200)[1] == payload
                 scanner.reply = b"stream: test FOUND\0"
                 time.sleep(4)
-                scanner.reply = b"stream: OK\\0"
+                scanner.reply = b"stream: OK\0"
                 http_bytes(client, "GET", path, 503)
         finally:
             scanner.shutdown()

@@ -24,6 +24,12 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo build --locked
+      - name: Real ClamAV with disposable signatures
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon
+          python3 source/tests/real_clamd.py
       - name: Native PostgreSQL scenario on Linux
         if: runner.os == 'Linux'
         run: |
