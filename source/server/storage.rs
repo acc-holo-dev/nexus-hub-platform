@@ -25,6 +25,7 @@ pub struct Audit {
     pub missing: Vec<Uuid>,
     pub orphan: Vec<Uuid>,
     pub size_mismatch: Vec<Uuid>,
+    pub hash_mismatch: Vec<Uuid>,
     pub unexpected: usize,
 }
 
@@ -70,14 +71,16 @@ impl Storage {
     }
 
     /// Сверка не меняет файлы и не следует по ссылкам.
-    pub async fn audit(&self, references: Vec<(Uuid, i64)>) -> io::Result<Audit> {
+    pub async fn audit(&self, references: Vec<Archive>) -> io::Result<Audit> {
         let directory = self.directory.clone();
         tokio::task::spawn_blocking(move || {
-            let mut remaining: BTreeMap<Uuid, i64> = references.into_iter().collect();
+            let mut remaining: BTreeMap<Uuid, Archive> =
+                references.into_iter().map(|archive| (archive.id, archive)).collect();
             let mut report = Audit {
                 missing: Vec::new(),
                 orphan: Vec::new(),
                 size_mismatch: Vec::new(),
+                hash_mismatch: Vec::new(),
                 unexpected: 0,
             };
             for entry in fs::read_dir(directory.as_ref())? {
@@ -107,16 +110,43 @@ impl Storage {
                     continue;
                 }
                 match remaining.remove(&id) {
-                    Some(expected) if u64::try_from(expected).ok() != Some(metadata.len()) => {
+                    Some(expected) if u64::try_from(expected.size_bytes).ok() != Some(metadata.len()) => {
                         report.size_mismatch.push(id);
                     }
-                    Some(_) => {}
+                    Some(expected) => {
+                        if metadata.len() == 0 || metadata.len() > MAX_ARCHIVE as u64 {
+                            return Err(io::Error::other("Недопустимый размер объекта в реестре."));
+                        }
+                        let file = fs::File::open(entry.path())?;
+                        if !file.metadata()?.file_type().is_file() {
+                            return Err(io::Error::other("Объект изменился во время сверки."));
+                        }
+                        let mut reader = file.take((MAX_ARCHIVE + 1) as u64);
+                        let mut hash = Sha256::new();
+                        let mut buffer = [0u8; 65536];
+                        let mut size = 0u64;
+                        loop {
+                            let count = reader.read(&mut buffer)?;
+                            if count == 0 {
+                                break;
+                            }
+                            size += count as u64;
+                            hash.update(&buffer[..count]);
+                        }
+                        if size != metadata.len() {
+                            return Err(io::Error::other("Размер объекта изменился во время сверки."));
+                        }
+                        if hash.finalize()[..] != expected.sha256[..] {
+                            report.hash_mismatch.push(id);
+                        }
+                    }
                     None => report.orphan.push(id),
                 }
             }
             report.missing.extend(remaining.into_keys());
             report.orphan.sort_unstable();
             report.size_mismatch.sort_unstable();
+            report.hash_mismatch.sort_unstable();
             Ok(report)
         })
         .await

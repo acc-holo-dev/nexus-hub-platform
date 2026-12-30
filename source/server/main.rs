@@ -179,6 +179,7 @@ async fn audit_storage() -> Result<(), Box<dyn Error>> {
         report.size_mismatch.len(),
         report.unexpected
     );
+    println!("hash_mismatch={}", report.hash_mismatch.len());
     for id in report.missing {
         println!("missing {id}");
     }
@@ -187,6 +188,9 @@ async fn audit_storage() -> Result<(), Box<dyn Error>> {
     }
     for id in report.size_mismatch {
         println!("size_mismatch {id}");
+    }
+    for id in report.hash_mismatch {
+        println!("hash_mismatch {id}");
     }
     Ok(())
 }

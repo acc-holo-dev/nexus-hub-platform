@@ -235,6 +235,7 @@ def publish(port, mailbox, environment):
     audit = launcher + ["storage", "audit"]
     output = run(audit, cwd=ROOT, env=environment)
     assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
+    assert b"hash_mismatch=0" in output
     orphan_id = str(uuid.uuid4())
     orphan = objects / f"{orphan_id}.zip"
     extra = objects / "unexpected-directory"
@@ -257,11 +258,26 @@ def publish(port, mailbox, environment):
     assert b"missing=0 orphan=0 size_mismatch=1 unexpected=0" in output
     assert f"size_mismatch {version}".encode() in output
     stored.write_bytes(payload)
+    damaged = payload[:-1] + bytes([payload[-1] ^ 1])
+    stored.write_bytes(damaged)
+    output = run(audit, cwd=ROOT, env=environment)
+    assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
+    assert b"hash_mismatch=1" in output
+    assert f"hash_mismatch {version}".encode() in output
+    assert stored.read_bytes() == damaged
+    stored.write_bytes(payload)
+    if not WINDOWS:
+        os.chmod(stored, 0)
+        try:
+            failure = subprocess.run(audit, cwd=ROOT, env=environment, capture_output=True, timeout=60)
+            assert failure.returncode != 0 and b"hash_mismatch=" not in failure.stdout
+        finally:
+            os.chmod(stored, 0o600)
     absent = objects.parent / "missing-audit-directory"
     failure = subprocess.run(audit, cwd=ROOT, env=dict(environment, NEXUS_STORAGE_DIR=str(absent)),
                              capture_output=True, timeout=60)
     assert failure.returncode != 0 and not absent.exists()
-    print("PASS storage audit reports inconsistencies without modifying files", flush=True)
+    print("PASS storage audit detects size and same-size corruption without modifying files", flush=True)
     # Модератор не должен публиковать повреждённый или пропавший объект.
     stored.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
     moderator.post(f"/admin/moderation/{version}/decision", decision, 503)

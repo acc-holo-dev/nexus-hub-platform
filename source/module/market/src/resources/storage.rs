@@ -57,7 +57,7 @@ impl Resources {
     pub async fn audit_archives(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
-    ) -> Result<Vec<(Uuid, i64)>, Error> {
+    ) -> Result<Vec<Archive>, Error> {
         let found: Option<bool> = sqlx::query_scalar(
             "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
         )
@@ -67,7 +67,7 @@ impl Resources {
             return Err(Error::CapacityUnavailable);
         }
         Ok(
-            sqlx::query_as("SELECT id, size_bytes FROM market.versions ORDER BY id")
+            sqlx::query_as("SELECT id, size_bytes, sha256 FROM market.versions ORDER BY id")
                 .fetch_all(&mut **transaction)
                 .await?,
         )
