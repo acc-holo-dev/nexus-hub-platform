@@ -34,6 +34,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python3 source/tests/native_accounts.py "$(pg_config --bindir)"
+          export NEXUS_TEST_VOLUME="$(mktemp -d)"
+          sudo mount -t tmpfs -o size=8M,mode=700,uid="$(id -u)" tmpfs "$NEXUS_TEST_VOLUME"
+          trap 'sudo umount "$NEXUS_TEST_VOLUME"' EXIT
           python3 source/tests/native_publication.py "$(pg_config --bindir)"
       - name: Native PostgreSQL scenario on Windows
         if: runner.os == 'Windows'
@@ -44,3 +47,21 @@ jobs:
           python source/tests/native_accounts.py "$env:PGBIN"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/tests/native_publication.py "$env:PGBIN"
+
+  official-signatures:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Load official databases using FreshClam
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav-daemon clamav-freshclam
+          sudo systemctl stop clamav-freshclam.service
+          sudo freshclam --stdout
+          ls -lh /var/lib/clamav
+      - name: Check official signatures through the application
+        run: |
+          (cd source && cargo build --locked)
+          TZ=UTC python3 source/tests/official_clamd.py

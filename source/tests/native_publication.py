@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import os
 import random
@@ -298,6 +298,19 @@ def publish(port, mailbox, environment):
     quota_env["NEXUS_TEST_QUOTA_MAX_FILES"] = "128"
     run([cargo, "test", "--locked", "--test", "quota_fixture"],
         cwd=ROOT / "source", env=quota_env, timeout=180)
+    if os.environ.get("NEXUS_TEST_VOLUME"):
+        volume = objects.parent
+        assert volume.is_mount() and volume.stat().st_dev != volume.parent.stat().st_dev
+        stats = os.statvfs(volume)
+        assert stats.f_blocks * stats.f_frsize == 8 * 1024 * 1024
+        before = {p.name: p.read_bytes() for p in objects.glob("*.zip")}
+        with TemporaryFile(dir=volume) as fill:
+            os.posix_fallocate(fill.fileno(), 0, (stats.f_bavail - 1) * stats.f_frsize)
+            assert os.statvfs(volume).f_bavail == 1
+            upload(author, draft, payload, expected=503)
+            assert {p.name: p.read_bytes() for p in objects.glob("*.zip")} == before
+            assert os.statvfs(volume).f_bavail == 1
+        print("PASS partial ZIP write on 8 MiB tmpfs, rollback and old bytes preserved", flush=True)
     version = upload(author, draft, payload)
     pending = wait_state(author, draft, version, "pending_review")
     assert "Структура ZIP проверена" in pending and "антивирусная проверка не выполняется" in pending
@@ -470,10 +483,11 @@ def main():
     with TemporaryDirectory(prefix="nexus-publication-", dir=os.environ.get("RUNNER_TEMP") if WINDOWS else None) as directory:
         base = Path(directory)
         postgres = NativePostgres(base, Path(sys.argv[1]).resolve())
+        volume = Path(os.environ.get("NEXUS_TEST_VOLUME", base))
         mailbox = base / "mail"
         environment = dict(
             os.environ, NEXUS_DATABASE_URL=postgres.dsn,
-            NEXUS_MAILBOX_DIR=str(mailbox), NEXUS_STORAGE_DIR=str(base / "objects"),
+            NEXUS_MAILBOX_DIR=str(mailbox), NEXUS_STORAGE_DIR=str(volume / "objects"),
         )
         port = free_port()
         while port == postgres.port:
@@ -483,7 +497,7 @@ def main():
             check_policy(environment)
             environment["NEXUS_ANTIVIRUS_POLICY"] = "local-structural"
             # Создаём отдельную приватную папку тем же кодом, что и хранилище.
-            staging = dict(environment, NEXUS_STORAGE_DIR=str(base / "isolated-objects"))
+            staging = dict(environment, NEXUS_STORAGE_DIR=str(volume / "isolated-objects"))
             with site(free_port(), staging, base / "staging.log"):
                 pass
             with site(port, environment, base / "application.log"):
@@ -499,7 +513,7 @@ def main():
             with site(port, environment, base / "restarted.log"):
                 hidden(Client(port), public, version)
                 wait_state(Client(port, cookies), draft, version, "revoked")
-                assert (base / "objects" / f"{version}.zip").is_file()
+                assert (volume / "objects" / f"{version}.zip").is_file()
             print("PASS migration 0004 on existing data, restart and revoked ZIP remains private", flush=True)
         finally:
             postgres.stop()

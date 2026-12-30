@@ -39,6 +39,12 @@ pub struct Audit {
     pub unexpected: usize,
 }
 
+fn cleanup_failed_write(path: &std::path::Path) {
+    if let Err(error) = fs::remove_file(path) {
+        eprintln!("Не удалось удалить неполный ZIP ({error}). Выполните storage audit.");
+    }
+}
+
 impl Storage {
     pub fn open(path: PathBuf) -> io::Result<Self> {
         Self::open_inner(path, true)
@@ -303,13 +309,22 @@ impl Storage {
             #[cfg(windows)]
             if let Err(error) = windows::verify(&file, false) {
                 drop(file);
-                let _ = fs::remove_file(&path);
+                cleanup_failed_write(&path);
                 return Err(error);
             }
-            let result = file.write_all(&bytes).and_then(|_| file.sync_all());
+            let result = (|| -> io::Result<()> {
+                file.write_all(&bytes)?;
+                file.sync_all()?;
+                #[cfg(unix)]
+                fs::File::open(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?.sync_all()?;
+                Ok(())
+            })();
             drop(file);
             if let Err(error) = result {
-                let _ = fs::remove_file(&path);
+                if error.kind() == io::ErrorKind::StorageFull {
+                    eprintln!("Хранилище ZIP заполнено. Освободите место и повторите загрузку.");
+                }
+                cleanup_failed_write(&path);
                 return Err(error);
             }
             Ok(Archive {
