@@ -15,6 +15,8 @@ pub enum Error {
     NotFound,
     Forbidden,
     Conflict,
+    Quota,
+    CapacityUnavailable,
     Database(sqlx::Error),
 }
 

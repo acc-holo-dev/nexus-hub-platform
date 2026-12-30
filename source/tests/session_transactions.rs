@@ -129,5 +129,68 @@ async fn session_revocation_and_resource_change_are_serialized() {
     let retried = market.claim_scan().await.unwrap().unwrap();
     assert_eq!(retried.archive.id, blocked.id);
     retried.finish(Ok(())).await.unwrap();
+
+    // Оба загрузчика видят квоту под общей блокировкой. Последний байт нельзя
+    // зарезервировать дважды, даже когда сеансы разные.
+    sqlx::query("UPDATE ops.storage_limits SET max_owner_bytes = 25 WHERE singleton")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let Login::Session(third_token) = identity
+        .login("txcheck", "длинный пароль для теста".to_owned())
+        .await
+        .unwrap()
+    else {
+        panic!("Ожидается сеанс")
+    };
+    let third = identity.principal(&third_token).await.unwrap().unwrap();
+    let mut add = pool.begin().await.unwrap();
+    second.lock(&mut add).await.unwrap();
+    let product = market
+        .create(&mut add, second.account_id(), "Гонка квот", "")
+        .await
+        .unwrap();
+    market
+        .reserve_capacity(&mut add, second.account_id(), 5)
+        .await
+        .unwrap();
+
+    let mut concurrent = tokio::spawn({
+        let pool = pool.clone();
+        let market = market.clone();
+        async move {
+            let mut transaction = pool.begin().await.unwrap();
+            third.lock(&mut transaction).await.unwrap();
+            market
+                .reserve_capacity(&mut transaction, third.account_id(), 5)
+                .await
+        }
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), &mut concurrent)
+            .await
+            .is_err()
+    );
+    let last = Archive {
+        id: uuid::Uuid::now_v7(),
+        size_bytes: 5,
+        sha256: vec![3; 32],
+    };
+    market
+        .enqueue(&mut add, second.account_id(), product, &last)
+        .await
+        .unwrap();
+    add.commit().await.unwrap();
+    assert!(matches!(
+        concurrent.await.unwrap(),
+        Err(nexus_market::resources::Error::Quota)
+    ));
+    let cleanup = market.claim_scan().await.unwrap().unwrap();
+    assert_eq!(cleanup.archive.id, last.id);
+    cleanup.finish(Err("Временная запись теста")).await.unwrap();
+    sqlx::query("UPDATE ops.storage_limits SET max_owner_bytes = 134217728 WHERE singleton")
+        .execute(&pool)
+        .await
+        .unwrap();
     pool.close().await;
 }

@@ -53,6 +53,45 @@ impl Storage {
         self.transfers.clone().try_acquire_owned().ok()
     }
 
+    /// Учитываем все файлы, включая оставшиеся после неопределённого COMMIT.
+    pub async fn check_capacity(
+        &self,
+        incoming: usize,
+        max_bytes: i64,
+        max_files: i64,
+    ) -> io::Result<bool> {
+        let directory = self.directory.clone();
+        tokio::task::spawn_blocking(move || {
+            let max_bytes = u64::try_from(max_bytes).map_err(io::Error::other)?;
+            let max_files = u64::try_from(max_files).map_err(io::Error::other)?;
+            let mut used = 0u64;
+            let mut count = 0u64;
+            for entry in fs::read_dir(directory.as_ref())? {
+                let metadata = fs::symlink_metadata(entry?.path())?;
+                if !metadata.file_type().is_file() {
+                    return Err(io::Error::other(
+                        "В хранилище обнаружен неожиданный объект.",
+                    ));
+                }
+                used = used
+                    .checked_add(metadata.len())
+                    .ok_or_else(|| io::Error::other("Переполнение размера хранилища."))?;
+                count = count
+                    .checked_add(1)
+                    .ok_or_else(|| io::Error::other("Переполнение числа файлов."))?;
+                if used > max_bytes || count >= max_files {
+                    return Ok(false);
+                }
+            }
+            Ok(used
+                .checked_add(incoming as u64)
+                .is_some_and(|size| size <= max_bytes)
+                && count < max_files)
+        })
+        .await
+        .map_err(io::Error::other)?
+    }
+
     pub async fn save(&self, bytes: Vec<u8>) -> io::Result<Archive> {
         if bytes.is_empty() || bytes.len() > MAX_ARCHIVE {
             return Err(io::Error::other("Недопустимый размер файла."));

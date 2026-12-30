@@ -117,6 +117,7 @@ pub enum AppError {
     Forbidden,
     TooLarge,
     PublicationConflict,
+    Quota,
     Archive,
 }
 
@@ -142,7 +143,8 @@ impl From<MarketError> for AppError {
             MarketError::NotFound => Self::NotFound,
             MarketError::Forbidden => Self::Forbidden,
             MarketError::Conflict => Self::PublicationConflict,
-            MarketError::Database(_) => Self::Store,
+            MarketError::Quota => Self::Quota,
+            MarketError::CapacityUnavailable | MarketError::Database(_) => Self::Store,
         }
     }
 }
@@ -185,6 +187,10 @@ impl IntoResponse for AppError {
             Self::PublicationConflict => (
                 StatusCode::CONFLICT,
                 "Состояние версии изменилось или уже есть версия на проверке.",
+            ),
+            Self::Quota => (
+                StatusCode::CONFLICT,
+                "Недостаточно места для загрузки. Обратитесь к администратору хранилища.",
             ),
             Self::Archive => (
                 StatusCode::SERVICE_UNAVAILABLE,

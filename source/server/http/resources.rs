@@ -143,33 +143,36 @@ pub async fn upload(
         ));
     }
 
-    // Сеанс мог быть отозван, пока клиент загружал файл.
-    authorize(&app, &headers, submitted).await?;
+    // Сеанс блокируется до фиксации версии и освобождается при отказе.
+    let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
+    principal.lock(&mut transaction).await?;
+    let limits = app
+        .resources
+        .reserve_capacity(&mut transaction, owner, bytes.len() as i64)
+        .await?;
+    if !app
+        .storage
+        .check_capacity(bytes.len(), limits.max_total_bytes, limits.max_total_files)
+        .await
+        .map_err(|_| AppError::Archive)?
+    {
+        return Err(AppError::Quota);
+    }
     let archive = app
         .storage
         .save(bytes)
         .await
         .map_err(|_| AppError::Archive)?;
-    let mut transaction = match app.pool.begin().await {
-        Ok(transaction) => transaction,
-        Err(_) => {
-            app.storage.remove_unregistered(archive.id).await;
-            return Err(AppError::Store);
-        }
-    };
-    if let Err(error) = principal.lock(&mut transaction).await {
-        app.storage.remove_unregistered(archive.id).await;
-        return Err(error.into());
-    }
     if let Err(error) = app
         .resources
         .enqueue(&mut transaction, owner, resource, &archive)
         .await
     {
+        // COMMIT ещё не выполнялся. При неуспешном удалении файл учитывается общей квотой.
         app.storage.remove_unregistered(archive.id).await;
         return Err(error.into());
     }
-    // При неопределённом результате COMMIT файл остаётся закрытым для сверки.
+    // Неопределённый результат COMMIT требует сохранить файл для сверки.
     transaction.commit().await.map_err(|_| AppError::Store)?;
     Ok(Redirect::to(&format!(
         "/author/resources/{resource}#version-{}",

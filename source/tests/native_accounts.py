@@ -38,7 +38,11 @@ def run(command, **kwargs):
         if result.returncode:
             # Never include environment variables, SQL input, cookies, or mailbox URLs.
             stderr.seek(0)
-            raise RuntimeError(stderr.read().decode("utf-8", "replace").strip())
+            detail = stderr.read().decode("utf-8", "replace").strip()
+            if Path(command[0]).stem == "cargo":
+                stdout.seek(0)
+                detail += "\n" + stdout.read().decode("utf-8", "replace").strip()
+            raise RuntimeError(detail)
         stdout.seek(0)
         return stdout.read()
 
@@ -309,11 +313,16 @@ def main():
             for _ in range(2):
                 run(launcher + ["migrate"], cwd=ROOT, env=environment)
             # Проверка удержания блокировки сеанса при изменении ресурсов.
-            test_environment = dict(environment, NEXUS_TEST_DATABASE_URL=postgres.dsn)
+            test_environment = dict(
+                environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
+                NEXUS_TEST_STORAGE_DIR=str(base / "scan-test-objects"),
+            )
             cargo = "cargo.exe" if WINDOWS else "cargo"
             run([cargo, "test", "--locked", "--test", "session_transactions"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
-            print("PASS session revocation and publication changes serialize", flush=True)
+            run([cargo, "test", "--locked", "--bin", "nexus-hub", "storage_retry"],
+                cwd=ROOT / "source", env=test_environment, timeout=180)
+            print("PASS session revocation, concurrent quota, actual storage retry and publication queue", flush=True)
             with site(port, environment, base / "app.log"):
                 cookies = first_run(port, mailbox)
             postgres.stop()
