@@ -104,7 +104,15 @@ async fn run_worker(
         .stderr(Stdio::null())
         .kill_on_drop(true);
     #[cfg(windows)]
-    command.current_dir(std::env::temp_dir());
+    {
+        // Только для создания профиля посредником. Парсер получает пустой блок.
+        for key in ["SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA"] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+        command.current_dir(std::env::temp_dir());
+    }
     let mut child = command.spawn().map_err(|_| ())?;
     let mut input = child.stdin.take().ok_or(())?;
     let output = child.stdout.take().ok_or(())?;

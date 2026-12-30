@@ -18,9 +18,12 @@ use windows_sys::Win32::{
 
 use super::{CPU_SECONDS, MEMORY};
 
+#[track_caller]
 fn check(ok: i32) -> io::Result<()> {
     if ok == 0 {
-        Err(io::Error::last_os_error())
+        let error = io::Error::last_os_error();
+        let line = std::panic::Location::caller().line();
+        Err(io::Error::other(format!("Win32 line {line}, {error}")))
     } else {
         Ok(())
     }
@@ -30,11 +33,14 @@ fn wide(value: &Path) -> Vec<u16> {
     value.as_os_str().encode_wide().chain([0]).collect()
 }
 
-struct Sid(PSID);
+struct Sid(PSID, Vec<u16>);
 
 impl Drop for Sid {
     fn drop(&mut self) {
-        unsafe { FreeSid(self.0) };
+        unsafe {
+            FreeSid(self.0);
+            DeleteAppContainerProfile(self.1.as_ptr());
+        }
     }
 }
 
@@ -125,13 +131,21 @@ impl Drop for Attributes {
 pub(super) fn launch(probe: bool) -> io::Result<()> {
     let name = format!("Nexus.Scan.{}", uuid::Uuid::now_v7().simple());
     let mut raw = null_mut();
+    let profile = wide(Path::new(&name));
     let hr = unsafe {
-        DeriveAppContainerSidFromAppContainerName(wide(Path::new(&name)).as_ptr(), &mut raw)
+        CreateAppContainerProfile(
+            profile.as_ptr(),
+            profile.as_ptr(),
+            profile.as_ptr(),
+            null(),
+            0,
+            &mut raw,
+        )
     };
     if hr < 0 {
-        return Err(io::Error::from_raw_os_error(hr));
+        return Err(io::Error::other(format!("AppContainer HRESULT {hr:#x}")));
     }
-    let sid = Sid(raw);
+    let sid = Sid(raw, profile);
     let dir = image(&name, &sid)?;
     let executable = wide(&dir.0.join("scan.exe"));
     let mut command = wide(Path::new(if probe {
@@ -231,6 +245,7 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
     };
     drop(job);
     drop(dir);
+    drop(sid);
     std::process::exit(status as i32)
 }
 

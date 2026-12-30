@@ -30,9 +30,11 @@ def sandbox_checks(worker, base):
         port = listener.getsockname()[1]
         with socket.create_connection(("127.0.0.1", port), timeout=2):
             listener.accept()[0].close()
+        keys = ("SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA") if WINDOWS else ()
+        broker_env = {key: os.environ[key] for key in keys if key in os.environ}
         started = time.monotonic()
         result = subprocess.run(
-            [worker, "__scan-probe"], cwd=base, env={}, capture_output=True,
+            [worker, "__scan-probe"], cwd=base, env=broker_env, capture_output=True,
             input=f"{private}\n{port}\n".encode(), timeout=29,
         )
         elapsed = time.monotonic() - started
