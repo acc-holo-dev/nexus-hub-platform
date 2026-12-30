@@ -313,14 +313,21 @@ def main():
             for _ in range(2):
                 run(launcher + ["migrate"], cwd=ROOT, env=environment)
             # Проверка удержания блокировки сеанса при изменении ресурсов.
+            target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "source" / "target"))
+            if not target.is_absolute():
+                target = ROOT / "source" / target
+            worker = target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
             test_environment = dict(
                 environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
                 NEXUS_TEST_STORAGE_DIR=str(base / "scan-test-objects"),
+                NEXUS_TEST_WORKER_PATH=str(worker),
             )
             cargo = "cargo.exe" if WINDOWS else "cargo"
             run([cargo, "test", "--locked", "--test", "session_transactions"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
             run([cargo, "test", "--locked", "--bin", "nexus-hub", "storage_retry"],
+                cwd=ROOT / "source", env=test_environment, timeout=180)
+            run([cargo, "test", "--locked", "--bin", "nexus-hub", "worker_timeout"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
             print("PASS session revocation, concurrent quota, actual storage retry and publication queue", flush=True)
             with site(port, environment, base / "app.log"):
