@@ -105,7 +105,7 @@ async fn run_worker(
         .kill_on_drop(true);
     #[cfg(windows)]
     {
-        // Только для создания профиля посредником. Парсер получает пустой блок.
+        // Посреднику нужны системные пути для создания профиля AppContainer.
         for key in ["SystemRoot", "USERPROFILE", "LOCALAPPDATA", "APPDATA"] {
             if let Some(value) = std::env::var_os(key) {
                 command.env(key, value);

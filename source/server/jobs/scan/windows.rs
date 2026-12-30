@@ -153,6 +153,17 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
     } else {
         "scan.exe __scan-contained"
     }));
+    // CreateProcessW использует LOCALAPPDATA именно из блока дочернего
+    // процесса для построения частных путей AppContainer. Не наследуем PATH.
+    let mut environment = Vec::new();
+    for key in ["LOCALAPPDATA", "SystemRoot"] {
+        let value = env::var_os(key).ok_or(io::ErrorKind::NotFound)?;
+        environment.extend(key.encode_utf16());
+        environment.push(b'=' as u16);
+        environment.extend(value.encode_wide());
+        environment.push(0);
+    }
+    environment.push(0);
     let job = job()?;
     let jobs = [job.as_raw_handle()];
     let caps = SECURITY_CAPABILITIES {
@@ -229,7 +240,7 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
             null(),
             1,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-            [0u16; 2].as_ptr().cast(),
+            environment.as_ptr().cast(),
             wide(&dir.0).as_ptr(),
             &startup.StartupInfo,
             &mut info,
