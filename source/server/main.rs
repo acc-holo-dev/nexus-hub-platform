@@ -106,9 +106,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
         Err(env::VarError::NotPresent) => {}
         Ok(policy) if policy == "local-structural" => {}
         Ok(policy) if policy == "required" => {
-            antivirus::initialize().await.map_err(|_| {
-                "NEXUS_ANTIVIRUS_POLICY=required: проверьте NEXUS_CLAMD_ADDR и базы ClamAV."
-            })?;
+            antivirus::initialize().await.map_err(
+                |_| "NEXUS_ANTIVIRUS_POLICY=required: проверьте NEXUS_CLAMD_ADDR и базы ClamAV.",
+            )?;
         }
         _ => return Err("Неизвестный режим NEXUS_ANTIVIRUS_POLICY.".into()),
     }
