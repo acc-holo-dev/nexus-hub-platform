@@ -290,13 +290,7 @@ def publish(port, mailbox, environment):
     assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
     assert b"hash_mismatch=0" in output
     stage = objects.parent / "isolated-objects"
-    stage.mkdir(mode=0o700)
-    if WINDOWS:
-        # Для отдельного каталога применяем те же права, что создал сервер.
-        run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-             "$ErrorActionPreference='Stop'; Set-Acl -LiteralPath $env:STAGE "
-             "-AclObject (Get-Acl -LiteralPath $env:OBJECTS)"],
-            env=dict(os.environ, STAGE=str(stage), OBJECTS=str(objects)))
+    assert stage.is_dir()
 
     def isolate(object_id, directory):
         return subprocess.run(launcher + ["storage", "isolate", object_id, str(directory)],
@@ -435,6 +429,10 @@ def main():
             postgres.start()
             check_policy(environment)
             environment["NEXUS_ANTIVIRUS_POLICY"] = "local-structural"
+            # Создаём отдельную приватную папку тем же кодом, что и хранилище.
+            staging = dict(environment, NEXUS_STORAGE_DIR=str(base / "isolated-objects"))
+            with site(free_port(), staging, base / "staging.log"):
+                pass
             with site(port, environment, base / "application.log"):
                 public, draft, version, cookies = publish(port, mailbox, environment)
             # Имитируем базу версии 0003 с существующими пользователями и версиями.
