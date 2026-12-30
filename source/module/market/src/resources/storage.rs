@@ -4,6 +4,14 @@ use uuid::Uuid;
 use super::{Error, Resource, Resources, Version};
 
 #[derive(sqlx::FromRow)]
+pub struct StorageLimits {
+    pub max_total_bytes: i64,
+    pub max_total_files: i64,
+    pub max_owner_bytes: i64,
+    pub max_owner_files: i64,
+}
+
+#[derive(sqlx::FromRow)]
 pub struct Archive {
     pub id: Uuid,
     pub size_bytes: i64,
@@ -91,6 +99,38 @@ impl Resources {
         Ok(sqlx::query_as(
             "SELECT v.id, v.state, v.reason FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE p.id = $1 AND p.owner_id = $2 ORDER BY v.created_at DESC, v.id DESC LIMIT 50",
         ).bind(resource).bind(owner).fetch_all(&self.0).await?)
+    }
+
+    /// Лимиты блокируются до записи файла и удерживаются до фиксации версии.
+    pub async fn reserve_capacity(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        owner: Uuid,
+        incoming: i64,
+    ) -> Result<StorageLimits, Error> {
+        let limits: StorageLimits = sqlx::query_as(
+            "SELECT max_total_bytes, max_total_files, max_owner_bytes, max_owner_files \
+             FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut **transaction)
+        .await?
+        .ok_or(Error::CapacityUnavailable)?;
+        let (owner_bytes, owner_files): (i64, i64) = sqlx::query_as(
+            "SELECT COALESCE(SUM(v.size_bytes), 0)::bigint, COUNT(*)::bigint \
+             FROM market.versions v JOIN market.products p ON p.id = v.product_id WHERE p.owner_id = $1",
+        )
+        .bind(owner)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if incoming <= 0
+            || owner_bytes
+                .checked_add(incoming)
+                .is_none_or(|total| total > limits.max_owner_bytes)
+            || owner_files >= limits.max_owner_files
+        {
+            return Err(Error::Quota);
+        }
+        Ok(limits)
     }
 
     pub async fn enqueue(

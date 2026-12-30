@@ -153,6 +153,19 @@ def publish(port, mailbox, environment):
 
     payload = zip_fixture(valid=True)
     assert len(payload) > 16 * 1024
+    # На достигнутой квоте HTTP не создаёт ещё один файл.
+    cargo = "cargo.exe" if WINDOWS else "cargo"
+    objects = Path(environment["NEXUS_STORAGE_DIR"])
+    current = len(list(objects.glob("*.zip")))
+    quota_env = dict(environment, NEXUS_TEST_DATABASE_URL=environment["NEXUS_DATABASE_URL"],
+                     NEXUS_TEST_QUOTA_MAX_FILES=str(current))
+    run([cargo, "test", "--locked", "--test", "quota_fixture"],
+        cwd=ROOT / "source", env=quota_env, timeout=180)
+    upload(author, draft, payload, expected=409)
+    assert len(list(objects.glob("*.zip"))) == current
+    quota_env["NEXUS_TEST_QUOTA_MAX_FILES"] = "128"
+    run([cargo, "test", "--locked", "--test", "quota_fixture"],
+        cwd=ROOT / "source", env=quota_env, timeout=180)
     version = upload(author, draft, payload)
     wait_state(author, draft, version, "pending_review")
     hidden(guest, public, version)
@@ -214,13 +227,19 @@ def main():
             postgres.start()
             with site(port, environment, base / "application.log"):
                 public, draft, version, cookies = publish(port, mailbox, environment)
+            # Имитируем базу версии 0003 с существующими пользователями и версиями.
+            cargo = "cargo.exe" if WINDOWS else "cargo"
+            upgrade_environment = dict(environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
+                                       NEXUS_TEST_REVERT_QUOTA="1")
+            run([cargo, "test", "--locked", "--test", "quota_fixture"],
+                cwd=ROOT / "source", env=upgrade_environment, timeout=180)
             postgres.stop()
             postgres.start()
             with site(port, environment, base / "restarted.log"):
                 hidden(Client(port), public, version)
                 wait_state(Client(port, cookies), draft, version, "revoked")
                 assert (base / "objects" / f"{version}.zip").is_file()
-            print("PASS revoked ZIP remains private after restarting PostgreSQL and NEXUS HUB", flush=True)
+            print("PASS migration 0004 on existing data, restart and revoked ZIP remains private", flush=True)
         finally:
             postgres.stop()
 
