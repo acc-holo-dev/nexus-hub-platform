@@ -48,7 +48,14 @@ def sandbox_checks(worker, base):
         else:
             connection.close()
             raise AssertionError("Sandbox connected to the private listener")
-        if not WINDOWS:
+        if WINDOWS:
+            # Отдельно проверяем время CPU дочернего процесса. Завершение
+            # по таймеру посредника или родителя не засчитывается.
+            measurement = re.fullmatch(rb"cpu_ms=(\d+)", result.stderr.strip())
+            assert measurement and 9500 <= int(measurement[1]) < 16000, result.stderr
+            print(f"PASS Windows Job user CPU {int(measurement[1])} ms", flush=True)
+            assert not list(base.glob("Nexus.Scan.*")), "Worker copy was left behind"
+        else:
             assert result.returncode == -signal.SIGKILL, result.returncode
     print("PASS sandbox denies private read, loopback and excess memory, OS stops CPU loop", flush=True)
 

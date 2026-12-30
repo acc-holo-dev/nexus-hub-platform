@@ -259,6 +259,22 @@ pub(super) fn launch(probe: bool) -> io::Result<()> {
         }
         let mut code = 0;
         check(GetExitCodeProcess(info.hProcess, &mut code))?;
+        #[cfg(debug_assertions)]
+        if probe {
+            let mut created = FILETIME::default();
+            let mut exited = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            check(GetProcessTimes(
+                info.hProcess,
+                &mut created,
+                &mut exited,
+                &mut kernel,
+                &mut user,
+            ))?;
+            let ticks = (u64::from(user.dwHighDateTime) << 32) | u64::from(user.dwLowDateTime);
+            eprintln!("cpu_ms={}", ticks / 10_000);
+        }
         code
     };
     drop(job);
