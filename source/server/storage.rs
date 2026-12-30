@@ -74,8 +74,10 @@ impl Storage {
     pub async fn audit(&self, references: Vec<Archive>) -> io::Result<Audit> {
         let directory = self.directory.clone();
         tokio::task::spawn_blocking(move || {
-            let mut remaining: BTreeMap<Uuid, Archive> =
-                references.into_iter().map(|archive| (archive.id, archive)).collect();
+            let mut remaining: BTreeMap<Uuid, Archive> = references
+                .into_iter()
+                .map(|archive| (archive.id, archive))
+                .collect();
             let mut report = Audit {
                 missing: Vec::new(),
                 orphan: Vec::new(),
@@ -110,7 +112,9 @@ impl Storage {
                     continue;
                 }
                 match remaining.remove(&id) {
-                    Some(expected) if u64::try_from(expected.size_bytes).ok() != Some(metadata.len()) => {
+                    Some(expected)
+                        if u64::try_from(expected.size_bytes).ok() != Some(metadata.len()) =>
+                    {
                         report.size_mismatch.push(id);
                     }
                     Some(expected) => {
@@ -134,7 +138,9 @@ impl Storage {
                             hash.update(&buffer[..count]);
                         }
                         if size != metadata.len() {
-                            return Err(io::Error::other("Размер объекта изменился во время сверки."));
+                            return Err(io::Error::other(
+                                "Размер объекта изменился во время сверки.",
+                            ));
                         }
                         if hash.finalize()[..] != expected.sha256[..] {
                             report.hash_mismatch.push(id);
