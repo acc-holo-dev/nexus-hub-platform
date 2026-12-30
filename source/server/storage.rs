@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs,
+    future::Future,
     io::{self, Read, Write},
     path::PathBuf,
     sync::Arc,
@@ -12,6 +13,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 pub const MAX_ARCHIVE: usize = 16 * 1024 * 1024;
+const MAX_TRANSFERS: u32 = 4;
 
 #[derive(Clone)]
 pub struct Storage {
@@ -63,7 +65,7 @@ impl Storage {
         }
         Ok(Self {
             directory: Arc::new(path),
-            transfers: Arc::new(Semaphore::new(4)),
+            transfers: Arc::new(Semaphore::new(MAX_TRANSFERS as usize)),
         })
     }
 
@@ -123,6 +125,28 @@ impl Storage {
 
     pub fn try_transfer(&self) -> Option<OwnedSemaphorePermit> {
         self.transfers.clone().try_acquire_owned().ok()
+    }
+
+    /// Продолжает фиксацию после отключения HTTP-клиента, удерживая слот передачи.
+    pub fn spawn_protected<F>(
+        &self,
+        permit: OwnedSemaphorePermit,
+        future: F,
+    ) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        tokio::spawn(async move {
+            let _permit = permit;
+            future.await
+        })
+    }
+
+    /// Вызывать только после остановки приёма новых запросов.
+    pub async fn drain_transfers(&self) -> Result<(), tokio::sync::AcquireError> {
+        let _permits = self.transfers.acquire_many(MAX_TRANSFERS).await?;
+        Ok(())
     }
 
     /// Учитываем все файлы, включая оставшиеся после неопределённого COMMIT.
@@ -226,5 +250,104 @@ impl Storage {
 
     fn path(&self, id: Uuid) -> PathBuf {
         self.directory.join(format!("{id}.zip"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::PathBuf, time::Duration};
+
+    use sqlx::postgres::PgPoolOptions;
+    use tokio::sync::oneshot;
+
+    use super::Storage;
+
+    #[tokio::test]
+    async fn protected_upload_keeps_lock_after_caller_cancellation() {
+        let (Ok(url), Ok(directory)) = (
+            std::env::var("NEXUS_TEST_DATABASE_URL"),
+            std::env::var("NEXUS_TEST_STORAGE_DIR"),
+        ) else {
+            eprintln!("Нет параметров тестовой PostgreSQL и хранилища.");
+            return;
+        };
+        let pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .unwrap();
+        let storage = Storage::open(PathBuf::from(directory).join("protected-test")).unwrap();
+        let permit = storage.try_transfer().unwrap();
+        let (started_tx, started_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let (written_tx, written_rx) = oneshot::channel();
+        let protected = storage.spawn_protected(permit, {
+            let pool = pool.clone();
+            let storage = storage.clone();
+            async move {
+                let mut transaction = pool.begin().await.unwrap();
+                sqlx::query(
+                    "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+                )
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+                assert!(started_tx.send(()).is_ok());
+                release_rx.await.unwrap();
+                let archive = storage.save(b"completed archive".to_vec()).await.unwrap();
+                transaction.commit().await.unwrap();
+                assert!(written_tx.send(archive).is_ok());
+            }
+        });
+        let caller = tokio::spawn(async move { protected.await.unwrap() });
+        started_rx.await.unwrap();
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+
+        let mut competing = tokio::spawn({
+            let pool = pool.clone();
+            async move {
+                let mut transaction = pool.begin().await.unwrap();
+                sqlx::query(
+                    "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+                )
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+                transaction.rollback().await.unwrap();
+            }
+        });
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), &mut competing)
+                .await
+                .is_err()
+        );
+        let mut drain = tokio::spawn({
+            let storage = storage.clone();
+            async move { storage.drain_transfers().await.unwrap() }
+        });
+        assert!(
+            tokio::time::timeout(Duration::from_millis(250), &mut drain)
+                .await
+                .is_err()
+        );
+        assert!(release_tx.send(()).is_ok());
+        let archive = tokio::time::timeout(Duration::from_secs(10), written_rx)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), &mut competing)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), &mut drain)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            std::fs::read(storage.path(archive.id)).unwrap(),
+            b"completed archive"
+        );
+        pool.close().await;
     }
 }

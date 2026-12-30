@@ -106,7 +106,7 @@ pub async fn upload(
     let (token, principal) = authenticate(&app, &headers).await?;
     let owner = principal.account_id();
     app.resources.draft(owner, resource).await?;
-    let _permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
+    let permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
 
     // Время ограничивает всю форму, а не только промежутки между её фрагментами.
     // Поэтому даже клиент, медленно присылающий байты, освобождает слот передачи.
@@ -154,41 +154,49 @@ pub async fn upload(
     .await
     .map_err(|_| AppError::UploadTimeout)??;
 
-    // Сеанс блокируется до фиксации версии и освобождается при отказе.
-    let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
-    principal.lock(&mut transaction).await?;
-    let limits = app
-        .resources
-        .reserve_capacity(&mut transaction, owner, bytes.len() as i64)
-        .await?;
-    if !app
-        .storage
-        .check_capacity(bytes.len(), limits.max_total_bytes, limits.max_total_files)
+    // После полного приёма формы фиксация переживает отключение клиента.
+    // Это сохраняет блокировку квот до завершения фоновой записи файла.
+    let storage = app.storage.clone();
+    storage
+        .spawn_protected(permit, async move {
+            // Сеанс блокируется до фиксации версии и освобождается при отказе.
+            let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
+            principal.lock(&mut transaction).await?;
+            let limits = app
+                .resources
+                .reserve_capacity(&mut transaction, owner, bytes.len() as i64)
+                .await?;
+            if !app
+                .storage
+                .check_capacity(bytes.len(), limits.max_total_bytes, limits.max_total_files)
+                .await
+                .map_err(|_| AppError::Archive)?
+            {
+                return Err(AppError::Quota);
+            }
+            let archive = app
+                .storage
+                .save(bytes)
+                .await
+                .map_err(|_| AppError::Archive)?;
+            if let Err(error) = app
+                .resources
+                .enqueue(&mut transaction, owner, resource, &archive)
+                .await
+            {
+                // COMMIT ещё не выполнялся. При неуспешном удалении файл учитывается общей квотой.
+                app.storage.remove_unregistered(archive.id).await;
+                return Err(error.into());
+            }
+            // Неопределённый результат COMMIT требует сохранить файл для сверки.
+            transaction.commit().await.map_err(|_| AppError::Store)?;
+            Ok(Redirect::to(&format!(
+                "/author/resources/{resource}#version-{}",
+                archive.id
+            )))
+        })
         .await
-        .map_err(|_| AppError::Archive)?
-    {
-        return Err(AppError::Quota);
-    }
-    let archive = app
-        .storage
-        .save(bytes)
-        .await
-        .map_err(|_| AppError::Archive)?;
-    if let Err(error) = app
-        .resources
-        .enqueue(&mut transaction, owner, resource, &archive)
-        .await
-    {
-        // COMMIT ещё не выполнялся. При неуспешном удалении файл учитывается общей квотой.
-        app.storage.remove_unregistered(archive.id).await;
-        return Err(error.into());
-    }
-    // Неопределённый результат COMMIT требует сохранить файл для сверки.
-    transaction.commit().await.map_err(|_| AppError::Store)?;
-    Ok(Redirect::to(&format!(
-        "/author/resources/{resource}#version-{}",
-        archive.id
-    )))
+        .map_err(|_| AppError::Store)?
 }
 
 pub async fn queue(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {

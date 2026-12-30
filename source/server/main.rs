@@ -132,7 +132,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 pool: pool.clone(),
                 mailbox,
                 resources,
-                storage,
+                storage: storage.clone(),
                 origin,
             },
             authority,
@@ -141,8 +141,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .with_graceful_shutdown(shutdown())
     .await;
     let _ = stop_scan.send(true);
-    worker.await?;
+    let worker_result = worker.await;
+    let transfer_result = storage.drain_transfers().await;
     pool.close().await;
+    worker_result?;
+    transfer_result?;
     result?;
     Ok(())
 }
