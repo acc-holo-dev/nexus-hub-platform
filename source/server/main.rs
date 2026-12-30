@@ -11,6 +11,7 @@ use std::{env, error::Error, net::SocketAddr, path::PathBuf};
 use nexus_market::resources::Resources;
 use nexus_people::identity::Identity;
 use tokio::net::TcpListener;
+use uuid::Uuid;
 
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -36,7 +37,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [arg] if matches!(arg.as_str(), "--help" | "-h") => {
             println!(
-                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | --help]\n\
+                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
                  NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory"
@@ -50,6 +51,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
         }
         [command, action] if command == "storage" && action == "audit" => {
             audit_storage().await?;
+            return Ok(());
+        }
+        [command, action, id, directory] if command == "storage" && action == "isolate" => {
+            isolate_orphan(id, directory).await?;
             return Ok(());
         }
         [command, action, username]
@@ -71,7 +76,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "serve" => {}
         _ => {
             return Err(
-                "Usage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | --help]".into(),
+                "Usage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]".into(),
             );
         }
     }
@@ -151,17 +156,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
 }
 
 async fn audit_storage() -> Result<(), Box<dyn Error>> {
-    let path = match env::var_os("NEXUS_STORAGE_DIR") {
-        Some(path) => PathBuf::from(path),
-        None => env::var_os("NEXUS_MAILBOX_DIR")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or("Задайте абсолютный NEXUS_STORAGE_DIR или NEXUS_MAILBOX_DIR.")?
-            .join("objects"),
-    };
-    if !path.is_absolute() {
-        return Err("NEXUS_STORAGE_DIR должен быть абсолютным путём.".into());
-    }
+    let path = storage_path_from_env()?;
     let storage = storage::Storage::open_existing(path)?;
     let (pool, _) = db::connect().await?;
     let mut transaction = pool.begin().await?;
@@ -192,6 +187,45 @@ async fn audit_storage() -> Result<(), Box<dyn Error>> {
     for id in report.hash_mismatch {
         println!("hash_mismatch {id}");
     }
+    Ok(())
+}
+
+fn storage_path_from_env() -> Result<PathBuf, Box<dyn Error>> {
+    let path = match env::var_os("NEXUS_STORAGE_DIR") {
+        Some(path) => PathBuf::from(path),
+        None => env::var_os("NEXUS_MAILBOX_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("Задайте абсолютный NEXUS_STORAGE_DIR или NEXUS_MAILBOX_DIR.")?
+            .join("objects"),
+    };
+    if !path.is_absolute() {
+        return Err("NEXUS_STORAGE_DIR должен быть абсолютным путём.".into());
+    }
+    Ok(path)
+}
+
+async fn isolate_orphan(id: &str, directory: &str) -> Result<(), Box<dyn Error>> {
+    let id = Uuid::parse_str(id).map_err(|_| "Передайте UUID архивного объекта.")?;
+    let directory = PathBuf::from(directory);
+    if !directory.is_absolute() {
+        return Err("Путь отдельного каталога должен быть абсолютным.".into());
+    }
+    let storage = storage::Storage::open_existing(storage_path_from_env()?)?;
+    let staging = storage::Storage::open_existing(directory)?;
+    let (pool, _) = db::connect().await?;
+    let mut transaction = pool.begin().await?;
+    let unregistered = Resources::new(pool.clone())
+        .lock_unregistered(&mut transaction, id)
+        .await
+        .map_err(|_| "Не удалось прочитать реестр архивов или заблокировать квоты.")?;
+    if !unregistered {
+        return Err("Архив есть в реестре и не может быть перемещён.".into());
+    }
+    storage.isolate_unregistered(id, &staging)?;
+    transaction.rollback().await?;
+    pool.close().await;
+    println!("isolated {id}");
     Ok(())
 }
 

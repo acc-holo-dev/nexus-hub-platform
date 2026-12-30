@@ -236,6 +236,17 @@ def publish(port, mailbox, environment):
     output = run(audit, cwd=ROOT, env=environment)
     assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
     assert b"hash_mismatch=0" in output
+    stage = objects.parent / "isolated-objects"
+    stage.mkdir(mode=0o700)
+
+    def isolate(object_id, directory):
+        return subprocess.run(launcher + ["storage", "isolate", object_id, str(directory)],
+                              cwd=ROOT, env=environment, capture_output=True, timeout=60)
+
+    # Зарегистрированную версию перемещать нельзя.
+    denied = isolate(version, stage)
+    assert denied.returncode != 0 and stored.read_bytes() == payload
+    assert not (stage / f"{version}.zip").exists()
     orphan_id = str(uuid.uuid4())
     orphan = objects / f"{orphan_id}.zip"
     extra = objects / "unexpected-directory"
@@ -249,10 +260,38 @@ def publish(port, mailbox, environment):
         assert f"missing {version}".encode() in output
         assert f"orphan {orphan_id}".encode() in output
         assert backup.read_bytes() == payload and orphan.read_bytes() == b"orphan data"
+        target = stage / f"{orphan_id}.zip"
+        target.write_bytes(b"existing")
+        denied = isolate(orphan_id, stage)
+        assert denied.returncode != 0 and target.read_bytes() == b"existing"
+        assert orphan.read_bytes() == b"orphan data"
+        target.unlink()
+        denied = isolate(orphan_id, extra)
+        assert denied.returncode != 0 and orphan.read_bytes() == b"orphan data"
+        if not WINDOWS:
+            symlink_id = str(uuid.uuid4())
+            symlink = objects / f"{symlink_id}.zip"
+            symlink.symlink_to(orphan)
+            try:
+                denied = isolate(symlink_id, stage)
+                assert denied.returncode != 0 and symlink.is_symlink()
+                assert orphan.read_bytes() == b"orphan data"
+            finally:
+                symlink.unlink()
+        result = isolate(orphan_id, stage)
+        assert result.returncode == 0 and f"isolated {orphan_id}".encode() in result.stdout
+        assert not orphan.exists() and target.read_bytes() == b"orphan data"
+        result = isolate(orphan_id, stage)
+        assert result.returncode != 0 and target.read_bytes() == b"orphan data"
     finally:
         extra.rmdir()
-        orphan.unlink()
+        if orphan.exists():
+            orphan.unlink()
+        for saved in stage.iterdir():
+            saved.unlink()
+        stage.rmdir()
         backup.rename(stored)
+    print("PASS isolation preserves bytes and refuses registered files, links and collisions", flush=True)
     stored.write_bytes(payload[:-1])
     output = run(audit, cwd=ROOT, env=environment)
     assert b"missing=0 orphan=0 size_mismatch=1 unexpected=0" in output

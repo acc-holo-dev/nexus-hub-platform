@@ -53,6 +53,29 @@ impl ScanClaim {
 }
 
 impl Resources {
+    /// Сериализует сверку UUID с загрузчиками, удерживая блокировку до конца операции.
+    pub async fn lock_unregistered(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        let found: Option<bool> = sqlx::query_scalar(
+            "SELECT singleton FROM ops.storage_limits WHERE singleton = true FOR UPDATE",
+        )
+        .fetch_optional(&mut **transaction)
+        .await?;
+        if found != Some(true) {
+            return Err(Error::CapacityUnavailable);
+        }
+        let registered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM market.versions WHERE id = $1)",
+        )
+        .bind(id)
+        .fetch_one(&mut **transaction)
+        .await?;
+        Ok(!registered)
+    }
+
     /// Общая блокировка не позволяет новым загрузкам менять каталог во время сверки.
     pub async fn audit_archives(
         &self,
