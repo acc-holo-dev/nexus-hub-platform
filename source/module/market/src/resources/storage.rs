@@ -66,9 +66,11 @@ impl Resources {
         if found != Some(true) {
             return Err(Error::CapacityUnavailable);
         }
-        Ok(sqlx::query_as("SELECT id, size_bytes FROM market.versions ORDER BY id")
-            .fetch_all(&mut **transaction)
-            .await?)
+        Ok(
+            sqlx::query_as("SELECT id, size_bytes FROM market.versions ORDER BY id")
+                .fetch_all(&mut **transaction)
+                .await?,
+        )
     }
 
     pub async fn create(
