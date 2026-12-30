@@ -238,6 +238,10 @@ def publish(port, mailbox, environment):
     assert b"hash_mismatch=0" in output
     stage = objects.parent / "isolated-objects"
     stage.mkdir(mode=0o700)
+    if WINDOWS:
+        sid = re.search(rb"S-1-[0-9-]+", run(["whoami", "/user", "/fo", "csv", "/nh"]))[0].decode()
+        run(["icacls", str(stage), "/grant:r", f"*{sid}:(OI)(CI)F"])
+        run(["icacls", str(stage), "/inheritance:r"])
 
     def isolate(object_id, directory):
         return subprocess.run(launcher + ["storage", "isolate", object_id, str(directory)],

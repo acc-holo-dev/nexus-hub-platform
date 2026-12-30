@@ -12,6 +12,16 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+use windows::read as open_archive;
+#[cfg(not(windows))]
+fn open_archive(path: &std::path::Path) -> io::Result<fs::File> {
+    fs::File::open(path)
+}
+
 pub const MAX_ARCHIVE: usize = 16 * 1024 * 1024;
 const MAX_TRANSFERS: u32 = 4;
 
@@ -40,6 +50,11 @@ impl Storage {
 
     /// Сначала создаётся ещё одно имя файла; при неудаче исходное имя сохраняется.
     pub fn isolate_unregistered(&self, id: Uuid, staging: &Storage) -> io::Result<()> {
+        #[cfg(windows)]
+        {
+            windows::directory(&self.directory)?;
+            windows::directory(&staging.directory)?;
+        }
         let source_root = fs::canonicalize(self.directory.as_ref())?;
         let staging_root = fs::canonicalize(staging.directory.as_ref())?;
         if staging_root.starts_with(&source_root) || source_root.starts_with(&staging_root) {
@@ -52,6 +67,8 @@ impl Storage {
         if !fs::symlink_metadata(&source)?.file_type().is_file() {
             return Err(io::Error::other("Объект должен быть обычным файлом."));
         }
+        #[cfg(windows)]
+        let _verified = open_archive(&source)?;
         // Жёсткая ссылка не перезаписывает существующее имя и не требует копирования.
         fs::hard_link(&source, &target)?;
         // На Unix фиксируем новое имя до удаления старого; при ошибке остаются оба.
@@ -66,14 +83,22 @@ impl Storage {
     }
 
     fn open_inner(path: PathBuf, create: bool) -> io::Result<Self> {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
+        #[cfg(windows)]
         {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            if create {
+                windows::create(&path)?;
+            }
+            windows::directory(&path)?;
         }
+        #[cfg(not(windows))]
         if create {
+            let mut builder = fs::DirBuilder::new();
+            builder.recursive(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
             builder.create(&path)?;
         }
         let metadata = fs::symlink_metadata(&path)?;
@@ -112,6 +137,8 @@ impl Storage {
                 hash_mismatch: Vec::new(),
                 unexpected: 0,
             };
+            #[cfg(windows)]
+            windows::directory(&directory)?;
             for entry in fs::read_dir(directory.as_ref())? {
                 let entry = entry?;
                 let name = entry.file_name();
@@ -138,6 +165,8 @@ impl Storage {
                     report.unexpected += 1;
                     continue;
                 }
+                #[cfg(windows)]
+                let file = open_archive(&entry.path())?;
                 match remaining.remove(&id) {
                     Some(expected)
                         if u64::try_from(expected.size_bytes).ok() != Some(metadata.len()) =>
@@ -148,7 +177,8 @@ impl Storage {
                         if metadata.len() == 0 || metadata.len() > MAX_ARCHIVE as u64 {
                             return Err(io::Error::other("Недопустимый размер объекта в реестре."));
                         }
-                        let file = fs::File::open(entry.path())?;
+                        #[cfg(not(windows))]
+                        let file = open_archive(&entry.path())?;
                         if !file.metadata()?.file_type().is_file() {
                             return Err(io::Error::other("Объект изменился во время сверки."));
                         }
@@ -225,6 +255,8 @@ impl Storage {
             let max_files = u64::try_from(max_files).map_err(io::Error::other)?;
             let mut used = 0u64;
             let mut count = 0u64;
+            #[cfg(windows)]
+            windows::directory(&directory)?;
             for entry in fs::read_dir(directory.as_ref())? {
                 let metadata = fs::symlink_metadata(entry?.path())?;
                 if !metadata.file_type().is_file() {
@@ -265,7 +297,15 @@ impl Storage {
                 use std::os::unix::fs::OpenOptionsExt;
                 options.mode(0o600);
             }
+            #[cfg(windows)]
+            windows::directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
             let mut file = options.open(&path)?;
+            #[cfg(windows)]
+            if let Err(error) = windows::verify(&file, false) {
+                drop(file);
+                let _ = fs::remove_file(&path);
+                return Err(error);
+            }
             let result = file.write_all(&bytes).and_then(|_| file.sync_all());
             drop(file);
             if let Err(error) = result {
@@ -299,7 +339,9 @@ impl Storage {
                 return Err(io::Error::other("Файл ресурса отсутствует."));
             }
             let mut bytes = Vec::with_capacity(size);
-            fs::File::open(path)?
+            #[cfg(windows)]
+            windows::directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+            open_archive(&path)?
                 .take((size + 1) as u64)
                 .read_to_end(&mut bytes)?;
             if bytes.len() != size || Sha256::digest(&bytes)[..] != expected {
