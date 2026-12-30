@@ -252,3 +252,129 @@ fn validate_meta(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{io::Write, path::PathBuf};
+
+    use nexus_market::resources::Resources;
+    use nexus_people::identity::{Identity, Login, Token};
+    use sqlx::postgres::PgPoolOptions;
+    use zip::write::SimpleFileOptions;
+
+    use super::{Storage, scan_one};
+
+    #[tokio::test]
+    async fn storage_retry_survives_missing_file_and_does_not_block_queue() {
+        let (Ok(url), Ok(directory)) = (
+            std::env::var("NEXUS_TEST_DATABASE_URL"),
+            std::env::var("NEXUS_TEST_STORAGE_DIR"),
+        ) else {
+            eprintln!("Нет параметров тестовой PostgreSQL и хранилища.");
+            return;
+        };
+        let pool = PgPoolOptions::new()
+            .max_connections(8)
+            .connect(&url)
+            .await
+            .unwrap();
+        let identity = Identity::new(pool.clone()).unwrap();
+        let pending = identity
+            .register(
+                "scantest",
+                "scan@example.test",
+                "длинный пароль для теста".to_owned(),
+            )
+            .await
+            .unwrap();
+        let token = pending.token.encoded();
+        pending.commit().await.unwrap();
+        identity
+            .confirm_email(&Token::parse(&token).unwrap())
+            .await
+            .unwrap();
+        let Login::Session(token) = identity
+            .login("scantest", "длинный пароль для теста".to_owned())
+            .await
+            .unwrap()
+        else {
+            panic!("Ожидается сеанс")
+        };
+        let principal = identity.principal(&token).await.unwrap().unwrap();
+        let market = Resources::new(pool.clone());
+        let storage = Storage::open(PathBuf::from(&directory)).unwrap();
+
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer
+            .start_file("meta.xml", SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"<meta />").unwrap();
+        let data = writer.finish().unwrap().into_inner();
+        let first = storage.save(data.clone()).await.unwrap();
+        let second = storage.save(data).await.unwrap();
+        let file = PathBuf::from(&directory).join(format!("{}.zip", first.id));
+        let backup = PathBuf::from(&directory).join("test-temporary-backup");
+        std::fs::rename(&file, &backup).unwrap();
+
+        let mut transaction = pool.begin().await.unwrap();
+        principal.lock(&mut transaction).await.unwrap();
+        let first_product = market
+            .create(&mut transaction, principal.account_id(), "Первый", "")
+            .await
+            .unwrap();
+        let second_product = market
+            .create(&mut transaction, principal.account_id(), "Второй", "")
+            .await
+            .unwrap();
+        market
+            .enqueue(
+                &mut transaction,
+                principal.account_id(),
+                first_product,
+                &first,
+            )
+            .await
+            .unwrap();
+        market
+            .enqueue(
+                &mut transaction,
+                principal.account_id(),
+                second_product,
+                &second,
+            )
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        scan_one(&market, &storage).await.unwrap();
+        let (state, failures): (String, i32) =
+            sqlx::query_as("SELECT state, scan_failures FROM market.versions WHERE id = $1")
+                .bind(first.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((state.as_str(), failures), ("quarantine", 1));
+        scan_one(&market, &storage).await.unwrap();
+        let state: String = sqlx::query_scalar("SELECT state FROM market.versions WHERE id = $1")
+            .bind(second.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(state, "pending_review");
+
+        std::fs::rename(&backup, &file).unwrap();
+        sqlx::query("UPDATE market.versions SET scan_retry_at = now() WHERE id = $1")
+            .bind(first.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        scan_one(&market, &storage).await.unwrap();
+        let state: String = sqlx::query_scalar("SELECT state FROM market.versions WHERE id = $1")
+            .bind(first.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(state, "pending_review");
+        pool.close().await;
+    }
+}
