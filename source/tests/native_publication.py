@@ -292,9 +292,11 @@ def publish(port, mailbox, environment):
     stage = objects.parent / "isolated-objects"
     stage.mkdir(mode=0o700)
     if WINDOWS:
-        sid = re.search(rb"S-1-[0-9-]+", run(["whoami", "/user", "/fo", "csv", "/nh"]))[0].decode()
-        run(["icacls", str(stage), "/grant:r", f"*{sid}:(OI)(CI)F"])
-        run(["icacls", str(stage), "/inheritance:r"])
+        # Для отдельного каталога применяем те же права, что создал сервер.
+        run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "$ErrorActionPreference='Stop'; Set-Acl -LiteralPath $env:STAGE "
+             "-AclObject (Get-Acl -LiteralPath $env:OBJECTS)"],
+            env=dict(os.environ, STAGE=str(stage), OBJECTS=str(objects)))
 
     def isolate(object_id, directory):
         return subprocess.run(launcher + ["storage", "isolate", object_id, str(directory)],
@@ -341,7 +343,7 @@ def publish(port, mailbox, environment):
             finally:
                 symlink.unlink()
         result = isolate(orphan_id, stage)
-        assert result.returncode == 0 and f"isolated {orphan_id}".encode() in result.stdout
+        assert result.returncode == 0 and f"isolated {orphan_id}".encode() in result.stdout, result.stderr
         assert not orphan.exists() and target.read_bytes() == b"orphan data"
         result = isolate(orphan_id, stage)
         assert result.returncode != 0 and target.read_bytes() == b"orphan data"

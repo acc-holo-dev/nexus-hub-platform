@@ -68,7 +68,7 @@ impl Storage {
             return Err(io::Error::other("Объект должен быть обычным файлом."));
         }
         #[cfg(windows)]
-        let _verified = open_archive(&source)?;
+        drop(open_archive(&source)?);
         // Жёсткая ссылка не перезаписывает существующее имя и не требует копирования.
         fs::hard_link(&source, &target)?;
         // На Unix фиксируем новое имя до удаления старого; при ошибке остаются оба.
