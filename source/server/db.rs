@@ -5,25 +5,25 @@ use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 
-static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./database/migrations");
+const SCHEMA: &str = include_str!("../database/schema.sql");
 
 pub async fn open() -> Result<PgPool, String> {
     let (pool, version) = connect().await?;
-    MIGRATIONS.run(&pool).await.map_err(|error| {
-        // DSN и параметры соединения не должны попадать в диагностику.
-        match error {
-            sqlx::migrate::MigrateError::VersionMismatch(version) =>
-                format!("Контрольная сумма миграции {version} отличается от применённой."),
-            sqlx::migrate::MigrateError::VersionMissing(version) =>
-                format!("База содержит неизвестную миграцию {version}. Проверьте версию приложения."),
-            _ => "Миграции PostgreSQL не применены. Проверьте права на выделенную базу и историю миграций.".to_owned(),
-        }
+    sqlx::raw_sql(SCHEMA).execute(&pool).await.map_err(|error| {
+        // Не возвращаем DSN, тексты запросов и параметры соединения.
+        let code = error.as_database_error().and_then(|db| db.code());
+        match code.as_deref() {
+            Some("NH001") => "PostgreSQL: несовместимая история прежней установки. Проверьте копию базы на предыдущей версии.",
+            Some("NH002" | "42P01" | "42703" | "3F000") => "PostgreSQL: неполная схема. Сверьте schema.sql и резервную копию.",
+            Some("55P03") => "PostgreSQL: схема занята. Повторите запуск.",
+            _ => "PostgreSQL: не удалось проверить schema.sql. Проверьте схему и права владельца базы.",
+        }.to_owned()
     })?;
     println!("PostgreSQL {}, схема готова", version / 10_000);
     Ok(pool)
 }
 
-/// Подключение для диагностики не применяет миграции и не меняет схему.
+/// Подключение для диагностики не меняет схему.
 pub async fn connect() -> Result<(PgPool, i32), String> {
     let connection = env::var("NEXUS_DATABASE_URL")
         .map_err(|_| "Задайте NEXUS_DATABASE_URL для локальной PostgreSQL.".to_owned())?;

@@ -34,7 +34,7 @@ async fn set_owner_file_limit_for_publication_scenario() {
         guard.rollback().await.unwrap();
         return;
     }
-    if std::env::var_os("NEXUS_TEST_REVERT_QUOTA").is_some() {
+    if std::env::var_os("NEXUS_TEST_REVIEW").is_some() {
         let mut transaction = pool.begin().await.unwrap();
         let detected: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT FROM market.antivirus_events
@@ -44,27 +44,32 @@ async fn set_owner_file_limit_for_publication_scenario() {
         .await
         .unwrap();
         assert!(detected);
-        sqlx::raw_sql(include_str!("review.sql"))
+        sqlx::raw_sql(r#"
+            DO $$
+            DECLARE
+                hit bigint;
+            BEGIN
+                SELECT event_id INTO STRICT hit FROM market.antivirus_events
+                WHERE source='catalog' AND verdict='found' ORDER BY event_id DESC LIMIT 1;
+                BEGIN
+                    PERFORM market.review_false_positive(hit, 'same revision must fail');
+                    RAISE EXCEPTION 'accepted stale evidence';
+                EXCEPTION WHEN no_data_found THEN NULL;
+                END;
+                INSERT INTO market.antivirus_events(version_id,sha256,source,verdict,engine_database)
+                SELECT version_id,sha256,'catalog','clean','ClamAV 1.4.0/12346/test'
+                FROM market.antivirus_events WHERE event_id=hit;
+                PERFORM market.review_false_positive(hit, 'verified test false positive');
+                UPDATE market.antivirus_events SET checked_at=now()-interval '91 days';
+                IF market.prune_antivirus_history() < 1 OR NOT EXISTS
+                    (SELECT FROM market.antivirus_reviews WHERE detection=hit)
+                THEN RAISE EXCEPTION 'retention failure'; END IF;
+            END;
+            $$;
+            "#)
             .execute(&mut *transaction)
             .await
             .unwrap();
-        sqlx::query("DROP TABLE market.antivirus_events")
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 5")
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-        sqlx::query("DROP TABLE ops.storage_limits")
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-        let removed = sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 4")
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-        assert_eq!(removed.rows_affected(), 1);
         transaction.commit().await.unwrap();
         pool.close().await;
         return;

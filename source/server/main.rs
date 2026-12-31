@@ -44,16 +44,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [arg] if matches!(arg.as_str(), "--help" | "-h") => {
             println!(
-                "NEXUS HUB\nUsage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]\n\
+                "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
                  NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)"
             );
             return Ok(());
         }
-        [arg] if arg == "migrate" => {
+        [arg] if matches!(arg.as_str(), "schema" | "migrate") => {
             db::open().await?.close().await;
-            println!("Миграции PostgreSQL применены.");
             return Ok(());
         }
         [command, action] if command == "storage" && action == "audit" => {
@@ -83,7 +82,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "serve" => {}
         _ => {
             return Err(
-                "Usage: nexus-hub [serve | migrate | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]".into(),
+                "Usage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]".into(),
             );
         }
     }

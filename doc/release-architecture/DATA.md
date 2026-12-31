@@ -1,8 +1,10 @@
 # Словарь данных · целевая схема
 
+В словаре указаны проектные контракты. Реализованные таблицы определяет [schema.sql](../../source/database/schema.sql). Этапы 3–5 и мониторинг не устанавливаются заранее.
+
 ## internal.config_acks
 
-Владелец — platform. Файл — `source/server/flows/settings.rs`. Миграция — `source/database/migrations/0003_outbox.sql`.
+Владелец — platform. Файл — `source/server/flows/settings.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -14,7 +16,7 @@
 
 ## internal.consumer_receipts
 
-Владелец — platform. Файл — `source/server/jobs/outbox.rs`. Миграция — `source/database/migrations/0003_outbox.sql`.
+Владелец — platform. Файл — `source/server/jobs/outbox.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -26,7 +28,7 @@
 
 ## internal.jobs
 
-Владелец — platform. Файл — `source/server/jobs.rs`. Миграция — `source/database/migrations/0002_jobs.sql`.
+Владелец — platform. Файл — `source/server/jobs.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -38,7 +40,7 @@
 
 ## internal.outbox
 
-Владелец — platform. Файл — `source/server/jobs/outbox.rs`. Миграция — `source/database/migrations/0003_outbox.sql`.
+Владелец — platform. Файл — `source/server/jobs/outbox.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -50,7 +52,7 @@
 
 ## market.activations
 
-Владелец — market/licensing. Файл — `source/module/market/src/licensing/activation.rs`. Миграция — `source/database/migrations/0018_market_licensing.sql`.
+Владелец — market/licensing. Файл — `source/module/market/src/licensing/activation.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -62,7 +64,7 @@
 
 ## market.attribute_specs
 
-Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Миграция — `source/database/migrations/0009_catalog.sql`.
+Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -74,7 +76,7 @@
 
 ## market.cart_items
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -86,7 +88,7 @@
 
 ## market.carts
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -98,7 +100,7 @@
 
 ## market.categories
 
-Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Миграция — `source/database/migrations/0009_catalog.sql`.
+Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -110,7 +112,7 @@
 
 ## market.entitlements
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/entitlements.rs`. Миграция — `source/database/migrations/0011_orders.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/entitlements.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -122,7 +124,7 @@
 
 ## market.favorites
 
-Владелец — market/catalog. Файл — `source/module/market/src/catalog/favorites.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/catalog. Файл — `source/module/market/src/catalog/favorites.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -134,7 +136,7 @@
 
 ## market.file_objects
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Миграция — `source/database/migrations/0012_files.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -146,7 +148,7 @@
 
 ## market.games
 
-Владелец — market/catalog. Файл — `source/module/market/src/catalog/games/mod.rs`. Миграция — `source/database/migrations/0009_catalog.sql`.
+Владелец — market/catalog. Файл — `source/module/market/src/catalog/games/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -158,7 +160,7 @@
 
 ## market.library_entries
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/entitlements.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/entitlements.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -170,7 +172,7 @@
 
 ## market.licenses
 
-Владелец — market/licensing. Файл — `source/module/market/src/licensing/activation.rs`. Миграция — `source/database/migrations/0018_market_licensing.sql`.
+Владелец — market/licensing. Файл — `source/module/market/src/licensing/activation.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -182,7 +184,7 @@
 
 ## market.metrics_daily
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/analytics.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/analytics.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -194,7 +196,7 @@
 
 ## market.offers
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Миграция — `source/database/migrations/0011_orders.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -206,7 +208,7 @@
 
 ## market.order_lines
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/orders.rs`. Миграция — `source/database/migrations/0011_orders.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/orders.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -218,7 +220,7 @@
 
 ## market.orders
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/orders.rs`. Миграция — `source/database/migrations/0011_orders.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/orders.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -230,7 +232,7 @@
 
 ## market.plan_versions
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/subscriptions.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/subscriptions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -242,7 +244,7 @@
 
 ## market.price_rules
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/pricing.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/pricing.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -254,7 +256,7 @@
 
 ## market.product_categories
 
-Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Миграция — `source/database/migrations/0009_catalog.sql`.
+Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -266,7 +268,7 @@
 
 ## market.product_links
 
-Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/catalog. Файл — `source/module/market/src/catalog/taxonomy.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -278,7 +280,7 @@
 
 ## market.product_members
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/revisions.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/revisions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -290,7 +292,7 @@
 
 ## market.product_revisions
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/revisions.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/revisions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -302,7 +304,7 @@
 
 ## market.products
 
-Владелец — market/resources. Файл — `source/module/market/src/catalog/favorites.rs`. Миграция — `source/database/migrations/0009_catalog.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/catalog/favorites.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -314,7 +316,7 @@
 
 ## market.promo_claims
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/cart.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -326,7 +328,7 @@
 
 ## market.retrieval_proofs
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/delivery.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/delivery.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -338,7 +340,7 @@
 
 ## market.reviews
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/reviews.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/reviews.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -350,7 +352,7 @@
 
 ## market.service_cases
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/services.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/services.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -362,7 +364,7 @@
 
 ## market.service_changes
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/services.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/services.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -374,7 +376,7 @@
 
 ## market.service_milestones
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/services.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/services.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -386,7 +388,7 @@
 
 ## market.subscriptions
 
-Владелец — market/commerce. Файл — `source/module/market/src/commerce/subscriptions.rs`. Миграция — `source/database/migrations/0017_market_commerce.sql`.
+Владелец — market/commerce. Файл — `source/module/market/src/commerce/subscriptions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -398,7 +400,7 @@
 
 ## market.upload_sessions
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/uploads.rs`. Миграция — `source/database/migrations/0012_files.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/uploads.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -410,7 +412,7 @@
 
 ## market.version_files
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Миграция — `source/database/migrations/0012_files.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -422,7 +424,7 @@
 
 ## market.version_releases
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Миграция — `source/database/migrations/0015_market_publication.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -434,7 +436,7 @@
 
 ## market.versions
 
-Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Миграция — `source/database/migrations/0009_catalog.sql`.
+Владелец — market/resources. Файл — `source/module/market/src/resources/versions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -446,7 +448,7 @@
 
 ## money.accounts
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Миграция — `source/database/migrations/0016_ledger.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -458,7 +460,7 @@
 
 ## money.achievement_grants
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/awards.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/awards.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -470,7 +472,7 @@
 
 ## money.balance_snapshots
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Миграция — `source/database/migrations/0016_ledger.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -482,7 +484,7 @@
 
 ## money.journal
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Миграция — `source/database/migrations/0016_ledger.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -494,7 +496,7 @@
 
 ## money.payee_versions
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/payouts.rs`. Миграция — `source/database/migrations/0019_money_payments.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/payouts.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -506,7 +508,7 @@
 
 ## money.payment_attempts
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/payments.rs`. Миграция — `source/database/migrations/0019_money_payments.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/payments.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -518,7 +520,7 @@
 
 ## money.payouts
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/payouts.rs`. Миграция — `source/database/migrations/0019_money_payments.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/payouts.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -530,7 +532,7 @@
 
 ## money.point_allocations
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -542,7 +544,7 @@
 
 ## money.point_entries
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -554,7 +556,7 @@
 
 ## money.point_lots
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -566,7 +568,7 @@
 
 ## money.postings
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Миграция — `source/database/migrations/0016_ledger.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/ledger.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -578,7 +580,7 @@
 
 ## money.provider_events
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/payments.rs`. Миграция — `source/database/migrations/0019_money_payments.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/payments.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -590,7 +592,7 @@
 
 ## money.reconciliations
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/reconcile.rs`. Миграция — `source/database/migrations/0019_money_payments.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/reconcile.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -602,7 +604,7 @@
 
 ## money.referral_awards
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/referrals.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/referrals.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -614,7 +616,7 @@
 
 ## money.referral_bindings
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/referrals.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/referrals.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -626,7 +628,7 @@
 
 ## money.refunds
 
-Владелец — money/finance. Файл — `source/module/money/src/finance/payments.rs`. Миграция — `source/database/migrations/0019_money_payments.sql`.
+Владелец — money/finance. Файл — `source/module/money/src/finance/payments.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -638,7 +640,7 @@
 
 ## money.reward_rules
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/points.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -650,7 +652,7 @@
 
 ## money.xp_entries
 
-Владелец — money/rewards. Файл — `source/module/money/src/rewards/xp.rs`. Миграция — `source/database/migrations/0020_money_rewards.sql`.
+Владелец — money/rewards. Файл — `source/module/money/src/rewards/xp.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -662,7 +664,7 @@
 
 ## ops.ad_campaigns
 
-Владелец — operations.promotion. Файл — `source/module/operations/src/promotion/campaigns.rs`. Миграция — `source/database/migrations/0014_promotion_search.sql`.
+Владелец — operations.promotion. Файл — `source/module/operations/src/promotion/campaigns.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -674,7 +676,7 @@
 
 ## ops.ad_impressions
 
-Владелец — operations.promotion. Файл — `source/module/operations/src/promotion/campaigns.rs`. Миграция — `source/database/migrations/0014_promotion_search.sql`.
+Владелец — operations.promotion. Файл — `source/module/operations/src/promotion/campaigns.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -686,7 +688,7 @@
 
 ## ops.admin_account_notes
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/mod.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -698,7 +700,7 @@
 
 ## ops.admin_layouts
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/mod.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -710,7 +712,7 @@
 
 ## ops.analytics_daily
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/analytics.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/analytics.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -722,7 +724,7 @@
 
 ## ops.api_clients
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/api.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/api.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -734,7 +736,7 @@
 
 ## ops.api_credentials
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/api.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/api.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -746,7 +748,7 @@
 
 ## ops.appeals
 
-Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/sanctions.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/sanctions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -758,7 +760,7 @@
 
 ## ops.audit_log
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/audit.rs`. Миграция — `source/database/migrations/0004_audit.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/audit.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -770,7 +772,7 @@
 
 ## ops.disputes
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/disputes.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/disputes.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -782,7 +784,7 @@
 
 ## ops.evidence_access
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/disputes.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/disputes.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -794,7 +796,7 @@
 
 ## ops.moderation_cases
 
-Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/queue.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/queue.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -806,7 +808,7 @@
 
 ## ops.moderation_decisions
 
-Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/queue.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/queue.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -818,7 +820,7 @@
 
 ## ops.notification_deliveries
 
-Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/delivery.rs`. Миграция — `source/database/migrations/0007_notifications.sql`.
+Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/delivery.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -830,7 +832,7 @@
 
 ## ops.notification_destinations
 
-Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/preferences.rs`. Миграция — `source/database/migrations/0007_notifications.sql`.
+Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/preferences.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -842,7 +844,7 @@
 
 ## ops.notification_preferences
 
-Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/preferences.rs`. Миграция — `source/database/migrations/0007_notifications.sql`.
+Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/preferences.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -854,7 +856,7 @@
 
 ## ops.notifications
 
-Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/mod.rs`. Миграция — `source/database/migrations/0007_notifications.sql`.
+Владелец — operations.notifications. Файл — `source/module/operations/src/notifications/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -866,7 +868,7 @@
 
 ## ops.reports
 
-Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/queue.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/queue.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -878,7 +880,7 @@
 
 ## ops.sanctions
 
-Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/sanctions.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.moderation. Файл — `source/module/operations/src/moderation/sanctions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -890,7 +892,7 @@
 
 ## ops.search_documents
 
-Владелец — operations.search. Файл — `source/module/operations/src/search/mod.rs`. Миграция — `source/database/migrations/0014_promotion_search.sql`.
+Владелец — operations.search. Файл — `source/module/operations/src/search/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -902,7 +904,7 @@
 
 ## ops.search_history
 
-Владелец — operations.search. Файл — `source/module/operations/src/search/query.rs`. Миграция — `source/database/migrations/0014_promotion_search.sql`.
+Владелец — operations.search. Файл — `source/module/operations/src/search/query.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -914,7 +916,7 @@
 
 ## ops.setting_revisions
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/settings.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/settings.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -926,7 +928,7 @@
 
 ## ops.settings_rollout
 
-Владелец — operations.administration. Файл — `source/module/operations/src/administration/settings.rs`. Миграция — `source/database/migrations/0008_administration.sql`.
+Владелец — operations.administration. Файл — `source/module/operations/src/administration/settings.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -938,7 +940,7 @@
 
 ## ops.ticket_attachments
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -950,7 +952,7 @@
 
 ## ops.ticket_entries
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -962,7 +964,7 @@
 
 ## ops.ticket_guest_access
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -974,7 +976,7 @@
 
 ## ops.ticket_targets
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -986,7 +988,7 @@
 
 ## ops.tickets
 
-Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Миграция — `source/database/migrations/0013_support_moderation.sql`.
+Владелец — operations.support. Файл — `source/module/operations/src/support/tickets.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -998,7 +1000,7 @@
 
 ## people.accounts
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/storage.rs`. Миграция — `source/database/migrations/0001_identity.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/storage.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1010,7 +1012,7 @@
 
 ## people.auth_attempts
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/login.rs`. Миграция — `source/database/migrations/0001_identity.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/login.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1022,7 +1024,7 @@
 
 ## people.authenticators
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/mfa.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/mfa.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1034,7 +1036,7 @@
 
 ## people.capability_grants
 
-Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1046,7 +1048,7 @@
 
 ## people.challenges
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/recovery.rs`. Миграция — `source/database/migrations/0001_identity.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/recovery.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1058,7 +1060,7 @@
 
 ## people.external_identities
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/discord.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/discord.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1070,7 +1072,7 @@
 
 ## people.oauth_link_attempts
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/discord.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/discord.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1082,7 +1084,7 @@
 
 ## people.organization_members
 
-Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1094,7 +1096,7 @@
 
 ## people.organization_requests
 
-Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1106,7 +1108,7 @@
 
 ## people.organization_transfers
 
-Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1118,7 +1120,7 @@
 
 ## people.organizations
 
-Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.organizations. Файл — `source/module/people/src/organizations/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1130,7 +1132,7 @@
 
 ## people.owner_transfers
 
-Владелец — people.access. Файл — `source/module/people/src/access/owner.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/owner.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1142,7 +1144,7 @@
 
 ## people.platform_owners
 
-Владелец — people.access. Файл — `source/module/people/src/access/owner.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/owner.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1154,7 +1156,7 @@
 
 ## people.policy_versions
 
-Владелец — people.access. Файл — `source/module/people/src/access/policy.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/policy.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1166,7 +1168,7 @@
 
 ## people.preferences
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/preferences.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/preferences.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1178,7 +1180,7 @@
 
 ## people.profiles
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/profile.rs`. Миграция — `source/database/migrations/0001_identity.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/profile.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1190,7 +1192,7 @@
 
 ## people.recovery_codes
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/mfa.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/mfa.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1202,7 +1204,7 @@
 
 ## people.relationships
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/relationships.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/relationships.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1214,7 +1216,7 @@
 
 ## people.role_capabilities
 
-Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1226,7 +1228,7 @@
 
 ## people.role_grants
 
-Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1238,7 +1240,7 @@
 
 ## people.role_parents
 
-Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1250,7 +1252,7 @@
 
 ## people.roles
 
-Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Миграция — `source/database/migrations/0005_people_access.sql`.
+Владелец — people.access. Файл — `source/module/people/src/access/grants.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1262,7 +1264,7 @@
 
 ## people.sessions
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/session.rs`. Миграция — `source/database/migrations/0001_identity.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/session.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1274,7 +1276,7 @@
 
 ## people.usernames
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/storage.rs`. Миграция — `source/database/migrations/0001_identity.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/storage.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1286,7 +1288,7 @@
 
 ## people.verifications
 
-Владелец — people.identity. Файл — `source/module/people/src/identity/verification.rs`. Миграция — `source/database/migrations/0006_people_profile.sql`.
+Владелец — people.identity. Файл — `source/module/people/src/identity/verification.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1298,7 +1300,7 @@
 
 ## social.activity_items
 
-Владелец — social/events. Файл — `source/module/social/src/events/mod.rs`. Миграция — `source/database/migrations/0025_social_events.sql`.
+Владелец — social/events. Файл — `source/module/social/src/events/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1310,7 +1312,7 @@
 
 ## social.boards
 
-Владелец — social/community. Файл — `source/module/social/src/community/forum.rs`. Миграция — `source/database/migrations/0021_social_community.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/forum.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1318,11 +1320,11 @@
 | Ключи | PK(id)<br>UQ(slug)<br>FK(parent_id) → social.boards.id |
 | Индексы | (parent_id,position,id) |
 | Хранение | Срок определяется видимостью материала, аудитом и правом удаления. У закрытых версий ограниченный доступ. |
-| Ограничения | Циклы дерева проверяются транзакционно. FK board_id в threads добавляется этой миграцией. |
+| Ограничения | Циклы дерева проверяются транзакционно. FK board_id в threads добавляется в schema.sql. |
 
 ## social.contest_entries
 
-Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Миграция — `source/database/migrations/0025_social_events.sql`.
+Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1334,7 +1336,7 @@
 
 ## social.contest_votes
 
-Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Миграция — `source/database/migrations/0025_social_events.sql`.
+Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1346,7 +1348,7 @@
 
 ## social.conversation_members
 
-Владелец — social/messaging. Файл — `source/module/social/src/messaging/membership.rs`. Миграция — `source/database/migrations/0023_social_messaging.sql`.
+Владелец — social/messaging. Файл — `source/module/social/src/messaging/membership.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1358,7 +1360,7 @@
 
 ## social.conversation_requests
 
-Владелец — social/messaging. Файл — `source/module/social/src/messaging/membership.rs`. Миграция — `source/database/migrations/0023_social_messaging.sql`.
+Владелец — social/messaging. Файл — `source/module/social/src/messaging/membership.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1370,7 +1372,7 @@
 
 ## social.conversations
 
-Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Миграция — `source/database/migrations/0023_social_messaging.sql`.
+Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1382,7 +1384,7 @@
 
 ## social.event_awards
 
-Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Миграция — `source/database/migrations/0025_social_events.sql`.
+Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1394,7 +1396,7 @@
 
 ## social.events
 
-Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Миграция — `source/database/migrations/0025_social_events.sql`.
+Владелец — social/events. Файл — `source/module/social/src/events/contests.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1406,7 +1408,7 @@
 
 ## social.feed_signals
 
-Владелец — social/publishing. Файл — `source/module/social/src/publishing/feed.rs`. Миграция — `source/database/migrations/0022_social_publishing.sql`.
+Владелец — social/publishing. Файл — `source/module/social/src/publishing/feed.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1418,7 +1420,7 @@
 
 ## social.game_projects
 
-Владелец — social/servers. Файл — `source/module/social/src/servers/verification.rs`. Миграция — `source/database/migrations/0024_social_projects.sql`.
+Владелец — social/servers. Файл — `source/module/social/src/servers/verification.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1430,7 +1432,7 @@
 
 ## social.message_assets
 
-Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Миграция — `source/database/migrations/0023_social_messaging.sql`.
+Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1442,7 +1444,7 @@
 
 ## social.message_changes
 
-Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Миграция — `source/database/migrations/0023_social_messaging.sql`.
+Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1454,7 +1456,7 @@
 
 ## social.messages
 
-Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Миграция — `source/database/migrations/0023_social_messaging.sql`.
+Владелец — social/messaging. Файл — `source/module/social/src/messaging/messages.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1466,7 +1468,7 @@
 
 ## social.poll_votes
 
-Владелец — social/community. Файл — `source/module/social/src/community/forum.rs`. Миграция — `source/database/migrations/0021_social_community.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/forum.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1478,7 +1480,7 @@
 
 ## social.polls
 
-Владелец — social/community. Файл — `source/module/social/src/community/forum.rs`. Миграция — `source/database/migrations/0021_social_community.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/forum.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1490,7 +1492,7 @@
 
 ## social.project_reviews
 
-Владелец — social/servers. Файл — `source/module/social/src/servers/verification.rs`. Миграция — `source/database/migrations/0024_social_projects.sql`.
+Владелец — social/servers. Файл — `source/module/social/src/servers/verification.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1502,7 +1504,7 @@
 
 ## social.project_servers
 
-Владелец — social/servers. Файл — `source/module/social/src/servers/mod.rs`. Миграция — `source/database/migrations/0024_social_projects.sql`.
+Владелец — social/servers. Файл — `source/module/social/src/servers/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1514,7 +1516,7 @@
 
 ## social.publication_revisions
 
-Владелец — social/publishing. Файл — `source/module/social/src/publishing/mod.rs`. Миграция — `source/database/migrations/0022_social_publishing.sql`.
+Владелец — social/publishing. Файл — `source/module/social/src/publishing/mod.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1526,7 +1528,7 @@
 
 ## social.publications
 
-Владелец — social/publishing. Файл — `source/module/social/src/publishing/feed.rs`. Миграция — `source/database/migrations/0022_social_publishing.sql`.
+Владелец — social/publishing. Файл — `source/module/social/src/publishing/feed.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1538,7 +1540,7 @@
 
 ## social.reactions
 
-Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Миграция — `source/database/migrations/0010_discussions.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1550,7 +1552,7 @@
 
 ## social.relationships
 
-Владелец — social/community. Файл — `source/module/social/src/community/relationships.rs`. Миграция — `source/database/migrations/0021_social_community.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/relationships.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1562,7 +1564,7 @@
 
 ## social.replies
 
-Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Миграция — `source/database/migrations/0010_discussions.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1574,7 +1576,7 @@
 
 ## social.reply_revisions
 
-Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Миграция — `source/database/migrations/0010_discussions.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1586,7 +1588,7 @@
 
 ## social.reputation_entries
 
-Владелец — social/events. Файл — `source/module/social/src/events/reputation.rs`. Миграция — `source/database/migrations/0025_social_events.sql`.
+Владелец — social/events. Файл — `source/module/social/src/events/reputation.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1598,7 +1600,7 @@
 
 ## social.review_proofs
 
-Владелец — social/servers. Файл — `source/module/social/src/servers/verification.rs`. Миграция — `source/database/migrations/0024_social_projects.sql`.
+Владелец — social/servers. Файл — `source/module/social/src/servers/verification.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1610,7 +1612,7 @@
 
 ## social.server_observations
 
-Владелец — social/servers. Файл — `source/module/social/src/servers/monitoring.rs`. Миграция — `source/database/migrations/0026_social_monitoring.sql`.
+Владелец — social/servers. Файл — `source/module/social/src/servers/monitoring.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1618,11 +1620,11 @@
 | Ключи | PK(server_id,measured_at)<br>FK(server_id) → social.project_servers.id |
 | Индексы | (measured_at)<br>(server_id,measured_at DESC) |
 | Хранение | Предлагаемый предел 90 дней для связанных с участником событий. Агрегаты хранятся отдельно. |
-| Ограничения | Будущая миграция. Сырое наблюдение не хранит персональные сведения игроков. |
+| Ограничения | После 1.0. Сырое наблюдение не хранит персональные сведения игроков. |
 
 ## social.thread_marks
 
-Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Миграция — `source/database/migrations/0010_discussions.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1634,7 +1636,7 @@
 
 ## social.threads
 
-Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Миграция — `source/database/migrations/0010_discussions.sql`.
+Владелец — social/community. Файл — `source/module/social/src/community/discussions.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1646,7 +1648,7 @@
 
 ## social.wiki_links
 
-Владелец — social/publishing. Файл — `source/module/social/src/publishing/wiki.rs`. Миграция — `source/database/migrations/0022_social_publishing.sql`.
+Владелец — social/publishing. Файл — `source/module/social/src/publishing/wiki.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1658,7 +1660,7 @@
 
 ## social.wiki_pages
 
-Владелец — social/publishing. Файл — `source/module/social/src/publishing/wiki.rs`. Миграция — `source/database/migrations/0022_social_publishing.sql`.
+Владелец — social/publishing. Файл — `source/module/social/src/publishing/wiki.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |
@@ -1670,7 +1672,7 @@
 
 ## social.wiki_revisions
 
-Владелец — social/publishing. Файл — `source/module/social/src/publishing/wiki.rs`. Миграция — `source/database/migrations/0022_social_publishing.sql`.
+Владелец — social/publishing. Файл — `source/module/social/src/publishing/wiki.rs`. Целевая схема — `source/database/schema.sql`.
 
 | Атрибут | Контракт |
 | --- | --- |

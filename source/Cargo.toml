@@ -27,7 +27,7 @@ sha2 = "0.10"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
-sqlx = { workspace = true, features = ["migrate", "macros"] }
+sqlx.workspace = true
 subtle = "2"
 tokio.workspace = true
 uuid.workspace = true

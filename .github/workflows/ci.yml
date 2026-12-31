@@ -2,7 +2,9 @@ name: HUB CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -15,7 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Validate release contracts
-        run: python3 doc/release-architecture/verify.py doc/release-architecture
+        run: |
+          python3 doc/release-architecture/verify.py doc/release-architecture
+          (cd doc/release-architecture && sha256sum --strict -c SHA256SUMS)
       - name: Exercise the offline map at 380 and 1280 pixels
         working-directory: doc/release-architecture
         run: |
@@ -65,7 +69,6 @@ jobs:
           python source/tests/native_publication.py "$env:PGBIN"
 
   official-signatures:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

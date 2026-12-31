@@ -178,14 +178,14 @@ const fileStatuses = {
   existing: "Путь сохранён", retained: "Путь сохранён", unchanged: "Путь сохранён", carried: "Путь сохранён",
   modified: "Путь сохранён", keep: "Путь сохранён", move: "Перенос", moved: "Перенос",
   rename: "Перенос", renamed: "Перенос", new: "Новый", added: "Новый",
-  remove: "Исключён", removed: "Исключён", retired: "Исключён", deleted: "Исключён"
+  remove: "Вне карты", removed: "Вне карты", retired: "Вне карты", deleted: "Вне карты"
 };
 const relationNames = {
   package: "Зависимость пакета", import: "Импорт", rust_import: "Импорт Rust", call: "Вызов",
   invokes: "Вызов", includes: "Подключение", include: "Подключение", template: "Шаблон",
   render: "Рендеринг", data: "Данные", config: "Конфигурация", event: "Событие", emits: "Публикация события",
   read: "Чтение", write: "Запись", test: "Проверка", tests: "Проверка", artifact: "Артефакт",
-  migration: "Миграция", docs: "Документация", documentation: "Документация",
+  docs: "Документация", documentation: "Документация",
   contract: "Контракт", uses: "Использование", related: "Совместная проверка"
 };
 const fmt = value => {
@@ -306,7 +306,7 @@ function records() {
   if (mode === "diff") {
     return changes.filter(row => {
       const file = files[row.key];
-      const category = !file ? "Исключён" : file.previousPath ? "Перенос" : "Новый";
+      const category = !file ? "Вне карты" : file.previousPath ? "Перенос" : "Новый";
       return (!filters.status.value || filters.status.value === category) && matches([row.key, row.path, row.display, file?.previousPath, file?.purpose]);
     });
   }
@@ -426,7 +426,7 @@ function financeFiles(ids, numbered) {
 function drawFinance(key) {
   const index = steps.findIndex(step => String(step.issue) === key);
   const step = steps[index];
-  element(detail, "p", "Этап 3 · Тестовый контур · База dev " + finance.base.slice(0,8), "muted");
+  element(detail, "p", "Этап 3 · Тестовый контур · База main " + finance.base.slice(0,8), "muted");
   if (!step) {
     element(detail, "h2", "После первой демонстрации");
     element(detail, "p", "Дополнительные контракты. Реальные расчёты требуют отдельного допуска.");
@@ -502,7 +502,7 @@ function renderMain(path, isDiff = false) {
   element(detail, "h2", path, "path");
   const proposed = pathIndex.get(path) || previousIndex.get(path);
   if (!proposed || isDiff) {
-    element(detail, "p", "Путь виден в проверенном снимке main и отсутствует в проектируемом релизе.");
+    element(detail, "p", "Путь есть в снимке main, но пока не сопоставлен с целевой картой. Это не указание на удаление.");
     return;
   }
   const updated = files[proposed].path;
@@ -567,7 +567,7 @@ function drawDetails() {
     element(meta, "span", statusOf(files[selected]), "tag projected");
     renderFile(selected);
   } else if (mode === "main" || mode === "diff") {
-    element(meta, "span", mode === "main" ? "main" : "Исключён из релизного дерева", mode === "main" ? "tag" : "tag removed");
+    element(meta, "span", mode === "main" ? "main" : "Вне целевой карты", mode === "main" ? "tag" : "tag removed");
     renderMain(selected, mode === "diff");
   } else if (mode === "finance") {
     drawFinance(selected);
@@ -629,7 +629,7 @@ byId("collapse").addEventListener("click", () => folderStates(false));
 const uniqueValues = field => [...new Set(fileIds.map(id => fmt(files[id][field])).filter(Boolean))].sort(roles.compare);
 options(filters.package, "Все пакеты", uniqueValues("package").map(value => [value,value]));
 options(filters.stage, "Все этапы", uniqueValues("stage").map(value => [value,value]));
-options(filters.status, "Все статусы", ["Путь сохранён","Перенос","Новый","Исключён"].map(value => [value,value]));
+options(filters.status, "Все статусы", ["Путь сохранён","Перенос","Новый","Вне карты"].map(value => [value,value]));
 options(filters.direction, "Все требования", Object.entries(directions).sort(([a],[b]) => roles.compare(a,b)).map(([key, item]) => [key, key + " · " + (item.name || item.title || key)]));
 for (const input of Object.values(filters)) input.addEventListener("change", render);
 search.addEventListener("input", render);
