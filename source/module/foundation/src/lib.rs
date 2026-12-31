@@ -1,4 +1,6 @@
 //! Общие типы для серверных списков. Фильтры доступа задаёт владелец запроса.
+pub mod money;
+
 use serde::Deserialize;
 use uuid::Uuid;
 

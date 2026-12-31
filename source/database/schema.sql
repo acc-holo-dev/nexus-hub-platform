@@ -230,6 +230,171 @@ BEGIN
         RAISE EXCEPTION 'incompatible market.versions.delivery' USING ERRCODE = 'NH002';
     END IF;
 
+    -- #27. Только синтетические рублёвые операции. Повторный запуск проверяет уже созданную схему.
+    IF to_regnamespace('money') IS NULL THEN
+        CREATE SCHEMA money;
+        CREATE TABLE money.accounts (
+            id uuid PRIMARY KEY,
+            owner_kind text NOT NULL CHECK (owner_kind IN ('platform','seller','provider')),
+            owner_id uuid NOT NULL,
+            currency char(3) NOT NULL CHECK (currency = 'RUB'),
+            bucket text NOT NULL,
+            origin text NOT NULL CHECK (origin = 'mock'),
+            normal_side text NOT NULL CHECK (normal_side IN ('debit','credit')),
+            allow_negative boolean NOT NULL DEFAULT false CHECK (NOT allow_negative),
+            UNIQUE(owner_kind,owner_id,currency,bucket,origin),
+            UNIQUE(id,currency),
+            CHECK ((owner_kind,bucket,normal_side) IN (
+                ('provider','settlement','debit'), ('seller','hold','credit'),
+                ('seller','available','credit'), ('platform','commission','credit'),
+                ('platform','acquiring','debit')
+            ))
+        );
+        CREATE TABLE money.journal (
+            id uuid PRIMARY KEY,
+            currency char(3) NOT NULL CHECK (currency = 'RUB'),
+            effect_kind text NOT NULL CHECK (effect_kind IN ('mock_sale','mock_fee','mock_reversal')),
+            effect_key text NOT NULL CHECK (char_length(btrim(effect_key)) BETWEEN 1 AND 200),
+            length integer NOT NULL CHECK (length BETWEEN 2 AND 128),
+            recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            reversal_of uuid REFERENCES money.journal(id),
+            actor_id uuid,
+            reason text,
+            UNIQUE(effect_kind,effect_key),
+            UNIQUE(id,currency),
+            CHECK ((effect_kind = 'mock_reversal' AND reversal_of IS NOT NULL AND reversal_of <> id
+                    AND actor_id IS NOT NULL AND reason IS NOT NULL AND char_length(btrim(reason)) BETWEEN 1 AND 500)
+                OR (effect_kind <> 'mock_reversal' AND reversal_of IS NULL AND actor_id IS NULL AND reason IS NULL))
+        );
+        CREATE INDEX money_recorded ON money.journal(recorded_at,id);
+        CREATE INDEX money_reversed ON money.journal(reversal_of) WHERE reversal_of IS NOT NULL;
+        CREATE TABLE money.postings (
+            journal_id uuid NOT NULL,
+            seq integer NOT NULL CHECK (seq > 0),
+            account_id uuid NOT NULL,
+            currency char(3) NOT NULL,
+            side text NOT NULL CHECK (side IN ('debit','credit')),
+            amount_minor bigint NOT NULL CHECK (amount_minor > 0),
+            PRIMARY KEY(journal_id,seq),
+            UNIQUE(journal_id,account_id),
+            FOREIGN KEY(journal_id,currency) REFERENCES money.journal(id,currency),
+            FOREIGN KEY(account_id,currency) REFERENCES money.accounts(id,currency)
+        );
+        CREATE INDEX money_account_entries ON money.postings(account_id,journal_id,seq);
+        CREATE TABLE money.balance_snapshots (
+            account_id uuid PRIMARY KEY REFERENCES money.accounts(id),
+            revision bigint NOT NULL CHECK (revision > 0),
+            amount_minor bigint NOT NULL CHECK (amount_minor >= 0),
+            last_journal_id uuid NOT NULL REFERENCES money.journal(id),
+            updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        );
+
+        CREATE FUNCTION money.reject_change() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'immutable ledger history' USING ERRCODE = 'NH101';
+        END $$;
+        CREATE TRIGGER keep_accounts BEFORE UPDATE OR DELETE OR TRUNCATE ON money.accounts
+            FOR EACH STATEMENT EXECUTE FUNCTION money.reject_change();
+        CREATE TRIGGER keep_journal BEFORE UPDATE OR DELETE OR TRUNCATE ON money.journal
+            FOR EACH STATEMENT EXECUTE FUNCTION money.reject_change();
+        CREATE TRIGGER keep_postings BEFORE UPDATE OR DELETE OR TRUNCATE ON money.postings
+            FOR EACH STATEMENT EXECUTE FUNCTION money.reject_change();
+        CREATE TRIGGER protect_balances BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON money.balance_snapshots
+            FOR EACH STATEMENT WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION money.reject_change();
+
+        -- Все позиции 1..length должны быть заняты к COMMIT. Поздняя вставка невозможна по PK.
+        CREATE FUNCTION money.check_slot() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NOT EXISTS (SELECT FROM money.journal WHERE id = NEW.journal_id AND NEW.seq <= length) THEN
+                RAISE EXCEPTION 'invalid posting position' USING ERRCODE = 'NH102';
+            END IF;
+            RETURN NEW;
+        END $$;
+        CREATE TRIGGER check_slot BEFORE INSERT ON money.postings
+            FOR EACH ROW EXECUTE FUNCTION money.check_slot();
+
+        CREATE FUNCTION money.post_journal() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE
+            line record;
+            prior bigint;
+        BEGIN
+            IF (SELECT count(*) = NEW.length
+                       AND sum(amount_minor) FILTER (WHERE side='debit') BETWEEN 1 AND 9223372036854775807
+                       AND sum(amount_minor) FILTER (WHERE side='credit') = sum(amount_minor) FILTER (WHERE side='debit')
+                    FROM money.postings WHERE journal_id = NEW.id) IS NOT TRUE THEN
+                RAISE EXCEPTION 'incomplete or unbalanced journal' USING ERRCODE = 'NH103';
+            END IF;
+
+            -- Сбалансированная сумма сама по себе не разрешает перевод между любыми счетами.
+            IF NEW.effect_kind IN ('mock_sale','mock_fee') AND EXISTS (
+                SELECT FROM money.postings p JOIN money.accounts a ON a.id = p.account_id
+                WHERE p.journal_id = NEW.id AND NOT (
+                    (NEW.effect_kind = 'mock_sale' AND (a.bucket, p.side) IN (
+                        ('settlement','debit'), ('hold','credit'), ('commission','credit')))
+                    OR (NEW.effect_kind = 'mock_fee' AND (a.bucket, p.side) IN (
+                        ('acquiring','debit'), ('settlement','credit')))
+                )
+            ) THEN
+                RAISE EXCEPTION 'forbidden mock movement' USING ERRCODE = 'NH105';
+            END IF;
+            IF NEW.reversal_of IS NOT NULL THEN
+                -- Сначала сериализуем компенсации оригинала, затем читаем уже зафиксированные доли.
+                PERFORM id FROM money.journal WHERE id = NEW.reversal_of AND reversal_of IS NULL FOR NO KEY UPDATE;
+                IF NOT FOUND OR EXISTS (
+                    SELECT FROM money.journal j JOIN money.postings p ON p.journal_id = j.id
+                    LEFT JOIN money.postings original
+                      ON original.journal_id = NEW.reversal_of AND original.account_id = p.account_id
+                    WHERE j.reversal_of = NEW.reversal_of
+                    GROUP BY p.account_id, original.amount_minor, original.side
+                    HAVING original.amount_minor IS NULL OR bool_or(p.side = original.side)
+                        OR sum(p.amount_minor) > original.amount_minor
+                ) THEN
+                    RAISE EXCEPTION 'invalid reversal' USING ERRCODE = 'NH104';
+                END IF;
+            END IF;
+
+            -- Строка счёта существует и при первом движении. Порядок един для всех эффектов.
+            FOR line IN
+                SELECT a.id, CASE WHEN p.side = a.normal_side THEN p.amount_minor ELSE -p.amount_minor END AS delta
+                FROM money.postings p JOIN money.accounts a ON a.id = p.account_id
+                WHERE p.journal_id = NEW.id ORDER BY a.id FOR NO KEY UPDATE OF a
+            LOOP
+                SELECT amount_minor INTO prior FROM money.balance_snapshots WHERE account_id = line.id FOR UPDATE;
+                IF FOUND THEN
+                    UPDATE money.balance_snapshots SET amount_minor = prior + line.delta,
+                        revision = revision + 1, last_journal_id = NEW.id, updated_at = clock_timestamp()
+                    WHERE account_id = line.id;
+                ELSE
+                    INSERT INTO money.balance_snapshots(account_id, revision, amount_minor, last_journal_id)
+                    VALUES(line.id, 1, line.delta, NEW.id);
+                END IF;
+            END LOOP;
+            RETURN NULL;
+        END $$;
+        CREATE CONSTRAINT TRIGGER post_journal AFTER INSERT ON money.journal
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION money.post_journal();
+
+        CREATE VIEW money.rebuilt_balances AS
+            SELECT a.id AS account_id, a.currency, count(p.seq) AS revision,
+                COALESCE(sum(CASE WHEN p.side = a.normal_side THEN p.amount_minor ELSE -p.amount_minor END),0)
+                    AS amount_minor
+            FROM money.accounts a LEFT JOIN money.postings p ON p.account_id = a.id
+            GROUP BY a.id, a.currency;
+    END IF;
+    PERFORM id,owner_kind,owner_id,currency,bucket,origin,normal_side,allow_negative FROM money.accounts LIMIT 0;
+    PERFORM id,currency,effect_kind,effect_key,length,recorded_at,reversal_of,actor_id,reason FROM money.journal LIMIT 0;
+    PERFORM journal_id,seq,account_id,currency,side,amount_minor FROM money.postings LIMIT 0;
+    PERFORM account_id,revision,amount_minor,last_journal_id,updated_at FROM money.balance_snapshots LIMIT 0;
+    PERFORM account_id,currency,revision,amount_minor FROM money.rebuilt_balances LIMIT 0;
+    IF (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND NOT tgisinternal
+        AND ((tgrelid='money.journal'::regclass AND tgname='post_journal' AND tgdeferrable AND tginitdeferred)
+          OR (tgrelid='money.journal'::regclass AND tgname='keep_journal')
+          OR (tgrelid='money.accounts'::regclass AND tgname='keep_accounts')
+          OR (tgrelid='money.postings'::regclass AND tgname IN ('keep_postings','check_slot'))
+          OR (tgrelid='money.balance_snapshots'::regclass AND tgname='protect_balances'))) <> 6 THEN
+        RAISE EXCEPTION 'incomplete mock ledger' USING ERRCODE = 'NH002';
+    END IF;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

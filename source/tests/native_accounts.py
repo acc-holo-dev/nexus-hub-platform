@@ -457,6 +457,10 @@ def verify_schema(postgres, worker, environment):
     failed = subprocess.run([worker, "schema"], env=environment, capture_output=True, timeout=30)
     assert failed.returncode != 0 and not sql("SELECT attname FROM pg_attribute WHERE attrelid='market.versions'::regclass AND attname='delivery'")
     sql("ALTER TABLE market.versions RENAME COLUMN former_delivery TO delivery")
+    sql("ALTER TABLE money.journal DISABLE TRIGGER post_journal")
+    failed = subprocess.run([worker, "schema"], env=environment, capture_output=True, timeout=30)
+    assert failed.returncode != 0 and postgres.password.encode() not in failed.stderr
+    sql("ALTER TABLE money.journal ENABLE TRIGGER post_journal")
     sql("UPDATE ops.storage_limits SET max_owner_files = 128")
     print("PASS concurrent schema initialization, preserved quota and incomplete schema refusal", flush=True)
 
@@ -500,6 +504,12 @@ def main():
                 NEXUS_TEST_WORKER_PATH=str(worker),
             )
             cargo = "cargo.exe" if WINDOWS else "cargo"
+            run([cargo, "test", "--locked", "-p", "nexus-foundation"], cwd=ROOT / "source",
+                env=test_environment, timeout=180)
+            output = run([cargo, "test", "--locked", "-p", "nexus-money", "--test", "ledger", "--", "--ignored"],
+                cwd=ROOT / "source", env=test_environment, timeout=180)
+            assert b"test result: ok. 1 passed" in output
+            print("PASS Mock sale, fee, replay, rollback, concurrent compensation and rebuilt balances", flush=True)
             run([cargo, "test", "--locked", "--test", "session_transactions"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
             for case in ("storage_retry", "worker_timeout", "protected_upload"):
@@ -514,6 +524,12 @@ def main():
             postgres.start()
             with site(port, environment, base / "restarted.log"):
                 after_restart(port, cookies)
+                assert postgres.sql("SELECT count(*) FROM money.journal") == b"4"
+                assert postgres.sql("""
+                    SELECT count(*) FROM money.rebuilt_balances r LEFT JOIN money.balance_snapshots s USING(account_id)
+                    WHERE r.revision <> COALESCE(s.revision,0) OR r.amount_minor <> COALESCE(s.amount_minor,0)
+                """) == b"0"
+                print("PASS Mock ledger restored after PostgreSQL and application restart", flush=True)
         finally:
             postgres.stop()
 
