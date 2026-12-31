@@ -11,6 +11,7 @@
 | Списки и переходы | [Границы страницы](../source/module/foundation/src/lib.rs), [кнопка](../source/web/partials/pagination.html) | [Интерфейс](../doc/interface.md) |
 | Проверка ZIP | [Процесс и очередь](../source/server/jobs/scan.rs), [проверка содержимого](../source/server/jobs/scan/validate.rs) | [Публикация](../doc/publication.md) |
 | Бесплатная публикация MTA | [Модуль market](../source/module/market/src/resources/mod.rs), [HTTP](../source/server/http/resources.rs) | [Как опубликовать](../doc/publication.md) |
+| Денежный журнал Mock | [Копейки и округление](../source/module/foundation/src/money.rs), [запись](../source/module/money/src/finance/ledger.rs), [тест](../source/module/money/tests/ledger.rs) | [Контракт и ограничения](../doc/finance/accounting.md) |
 | Торговля, права и финансы | [План #26 и очередь разработки](../doc/finance/README.md), реализация по отдельным задачам | [Границы](../doc/finance/architecture.md), [учёт](../doc/finance/accounting.md), [приёмка](../doc/finance/acceptance.md), [восстановление](../doc/finance/recovery.md) |
 | Сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |
 | Найти владельца файла и обратные связи | Для действующего кода используйте поиск в Git | Скачайте [офлайн-карту](../doc/release-architecture/NEXUS-HUB-Release-Map-1.0.html) и откройте её в браузере |

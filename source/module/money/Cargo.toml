@@ -1,0 +1,13 @@
+[package]
+name = "nexus-money"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+nexus-foundation = { path = "../foundation" }
+sqlx.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

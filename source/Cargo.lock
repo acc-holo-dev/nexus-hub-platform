@@ -972,6 +972,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus-money"
+version = "0.1.0"
+dependencies = [
+ "nexus-foundation",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "nexus-people"
 version = "0.1.0"
 dependencies = [
