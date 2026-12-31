@@ -123,6 +123,11 @@ pub async fn resolve(
             .fetch_one(&mut *tx)
             .await?;
     let action = f.action.as_str();
+    let mode = crate::http::payouts::mode(&mut tx).await?;
+    if mode == "recovery" && action != "reconcile" {
+        return Err(AppError::RefundConflict);
+    }
+    let transferred:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM money.payouts WHERE order_id=$1 AND state IN ('paid','review','pending'))").bind(order).fetch_one(&mut *tx).await?;
     if prior.as_deref() == Some(action) && !(action == "reconcile" && state == "review") {
         return Ok(Redirect::to("/admin/disputes"));
     }
@@ -131,6 +136,8 @@ pub async fn resolve(
     let next = match (state.as_str(), action) {
         ("disputed", "reject") | ("bank", "bank_denied") => "rejected",
         ("disputed", "bank_open") => "bank",
+        ("disputed", "approve" | "timeout") | ("bank", "bank_paid") if transferred => "review",
+        ("review", "reconcile") if transferred => return Err(AppError::RefundConflict),
         ("disputed", "unsupported") => "review",
         ("disputed", "approve" | "timeout")
         | ("bank", "bank_paid")

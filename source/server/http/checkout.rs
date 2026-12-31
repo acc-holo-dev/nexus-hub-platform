@@ -66,6 +66,9 @@ pub async fn buy(
     }
     let mut tx = app.pool.begin().await.map_err(|_| AppError::Store)?;
     user.lock(&mut tx).await?;
+    if super::payouts::mode(&mut tx).await? != "normal" {
+        return Err(AppError::PaymentUnknown);
+    }
     let id = commerce::reserve(
         &mut tx,
         user.account_id(),

@@ -46,6 +46,14 @@ pub fn router(app: App, authority: String) -> Router {
             )
             .route("/cabinet/library", get(crate::http::library::library))
             .route("/admin/disputes", get(crate::flows::refund::queue))
+            .route(
+                "/cabinet/payouts",
+                get(crate::http::payouts::page).post(crate::http::payouts::pay),
+            )
+            .route(
+                "/cabinet/payout-destination",
+                post(crate::http::payouts::destination),
+            )
             .route("/market/mock", get(crate::http::checkout::offers))
             .route("/checkout", post(crate::http::checkout::buy))
             .route(

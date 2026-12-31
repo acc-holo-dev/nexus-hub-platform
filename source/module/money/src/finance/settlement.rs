@@ -3,7 +3,7 @@ use nexus_foundation::money::Rub;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-async fn account(
+pub(super) async fn account(
     tx: &mut Transaction<'_, Postgres>,
     kind: &str,
     owner: Uuid,

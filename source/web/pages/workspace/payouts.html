@@ -1,0 +1,28 @@
+{% extends "layouts/base.html" %}
+{% block title %}Выплаты Mock{% endblock %}
+{% block content %}
+<h1>Выплаты Mock</h1>
+<p>Только тестовые переводы. Удержание 14 дней. После смены получателя действует пауза 24 часа.</p>
+{% if let Some((name,ready)) = target %}
+<p>Получатель {{ name }} · {% if *ready %}подтверждён{% else %}действует пауза{% endif %}</p>
+{% endif %}
+<form method="post" action="/cabinet/payout-destination">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>Тестовый получатель <select name="recipient"><option>mock-a</option><option>mock-b</option></select></label>
+<label>Пароль аккаунта <input type="password" name="password" required autocomplete="current-password"></label>
+<button>Подтвердить получателя</button>
+</form>
+<h2>Доступно</h2>
+{% for (order,title,amount) in items %}
+<form method="post" action="/cabinet/payouts">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="order" value="{{ order }}">
+<p>{{ title }} · {{ order }}</p>
+<button>Проверить выплату {{ amount }} коп.</button>
+</form>
+{% endfor %}
+<h2>История</h2>
+{% for (id,amount,state,name) in history %}
+<p>{{ id }} · {{ amount }} коп. · {{ name }} · {% if state=="paid" %}выплачено{% else if state=="declined" %}отказ{% else if state=="review" %}нужна сверка{% else %}в резерве{% endif %}</p>
+{% endfor %}
+{% endblock %}
