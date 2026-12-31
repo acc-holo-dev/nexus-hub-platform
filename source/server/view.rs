@@ -162,6 +162,7 @@ pub enum AppError {
     Forbidden,
     TooLarge,
     UploadTimeout,
+    PayoutConflict,
     RefundConflict,
     CheckoutConflict,
     PublicationConflict,
@@ -243,6 +244,10 @@ impl IntoResponse for AppError {
             Self::UploadTimeout => (
                 StatusCode::REQUEST_TIMEOUT,
                 "Загрузка заняла больше 60 секунд. Попробуйте ещё раз.",
+            ),
+            Self::PayoutConflict => (
+                StatusCode::CONFLICT,
+                "Операция недоступна. Проверьте сумму, реквизиты и статус выплаты.",
             ),
             Self::RefundConflict => (
                 StatusCode::CONFLICT,

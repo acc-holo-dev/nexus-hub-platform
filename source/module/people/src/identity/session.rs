@@ -213,3 +213,26 @@ pub(super) async fn lock_current_session(
     .await?;
     valid.map(|_| ()).ok_or(IdentityError::SessionExpired)
 }
+
+impl Identity {
+    pub async fn confirm_password(
+        &self,
+        user: &Principal,
+        password: String,
+    ) -> Result<(), IdentityError> {
+        if password.len() > 256 {
+            return Err(IdentityError::Credentials);
+        }
+        let hash: String = sqlx::query_scalar(
+            "SELECT password_phc FROM people.accounts WHERE id=$1 AND status='active'",
+        )
+        .bind(user.account_id())
+        .fetch_one(&self.pool)
+        .await?;
+        if self.verify_password(password, hash).await? {
+            Ok(())
+        } else {
+            Err(IdentityError::Credentials)
+        }
+    }
+}

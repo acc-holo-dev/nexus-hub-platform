@@ -140,6 +140,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
         Identity::new(pool.clone()).map_err(|_| "Не удалось инициализировать защиту паролей.")?;
     let mock = payments::Mock::config(address)?;
     if mock.is_some() {
+        jobs::reconcile::recover(&pool)
+            .await
+            .map_err(|_| "Не удалось сверить выплаты Mock")?;
         flows::complete_order::reconcile(&pool)
             .await
             .map_err(|_| "Не удалось сверить заказы Mock")?;

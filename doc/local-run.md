@@ -97,3 +97,16 @@ $env:NEXUS_MAILBOX_DIR = Join-Path (Get-Location).Path 'var\mailbox'
     SELECT account_id FROM people.usernames WHERE key='carol' AND kind='current';
 
 Под этим аккаунтом откройте /admin/disputes. Верните 30000 копеек, затем 70000. Проверьте библиотеку после каждой операции. При симуляции потери ответа выберите сверку. Для банковского спора используйте отдельное решение банка. Неподдерживаемая операция остаётся на разборе до появления подтверждения. Роль модератора публикаций сама не даёт финансовых прав. Интерфейс предназначен только для Mock, усиленное подтверждение действий для реальных денег не подключено.
+
+## Выплата Mock
+
+На тестовом сервере откройте /cabinet/payouts от имени автора. Выберите mock-a или mock-b, подтвердите паролем. Через 14 дней с оплаты выберите заказ, проверьте сумму в копейках и получателя, введите пароль повторно. При смене получателя действует пауза 24 часа.
+
+NEXUS_MOCK_PAYOUT принимает paid (по умолчанию), declined, timeout и unsupported. При timeout перезапустите сервер с Mock. Проверьте прежний ID, сумму и отсутствие второго перевода. Для автоматической проверки после сборки выполните из корня python3 source/tests/native_payout.py ПУТЬ_К_BIN_POSTGRESQL (Windows — python). Скрипт изменяет даты только во временной базе.
+
+Режим задаётся оператором тестовой БД для всех экземпляров. Значения normal, draining (возвраты и допустимые выплаты без новых продаж), recovery (без новых переводов, с чтением реестра). Перед возобновлением проверьте расхождения.
+
+    UPDATE ops.finance_mode SET mode='recovery' WHERE singleton;
+    SELECT * FROM money.reconciliation WHERE NOT matched;
+    SELECT id,order_id,state FROM money.payouts WHERE state IN ('review','pending');
+    UPDATE ops.finance_mode SET mode='normal' WHERE singleton;

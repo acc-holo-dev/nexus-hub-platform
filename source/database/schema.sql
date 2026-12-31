@@ -553,6 +553,98 @@ BEGIN
     PERFORM refund_id,actor,action,reason FROM ops.refund_events LIMIT 0;
     PERFORM order_id,reserved,paid FROM market.refund_totals LIMIT 0;
 
+    IF to_regclass('money.payouts') IS NULL AND to_regclass('mock.transfers') IS NULL
+       AND to_regclass('money.destinations') IS NULL THEN
+        CREATE TABLE ops.finance_mode (
+            singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+            mode text NOT NULL CHECK(mode IN ('normal','draining','recovery'))
+        );
+        INSERT INTO ops.finance_mode(mode) VALUES('normal');
+        ALTER TABLE money.accounts DROP CONSTRAINT accounts_check;
+        ALTER TABLE money.accounts ADD CONSTRAINT accounts_check CHECK ((owner_kind,bucket,normal_side) IN (
+            ('provider','settlement','debit'), ('seller','hold','credit'), ('seller','available','credit'),
+            ('seller','reserved','credit'), ('platform','commission','credit'), ('platform','acquiring','debit')));
+        ALTER TABLE money.journal DROP CONSTRAINT journal_effect_kind_check;
+        ALTER TABLE money.journal ADD CONSTRAINT journal_effect_kind_check CHECK(effect_kind IN
+            ('mock_sale','mock_fee','mock_reversal','mock_release','mock_reserve','mock_transfer'));
+        CREATE FUNCTION money.check_payout() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.length<>2 OR NOT EXISTS (
+              SELECT FROM money.postings d JOIN money.accounts a ON a.id=d.account_id
+              JOIN money.postings c ON c.journal_id=d.journal_id JOIN money.accounts b ON b.id=c.account_id
+              WHERE d.journal_id=NEW.id AND d.side='debit' AND c.side='credit'
+                AND ((NEW.effect_kind='mock_release' AND a.bucket='hold' AND b.bucket='available' AND a.owner_id=b.owner_id)
+                  OR (NEW.effect_kind='mock_reserve' AND a.bucket='available' AND b.bucket='reserved' AND a.owner_id=b.owner_id)
+                  OR (NEW.effect_kind='mock_transfer' AND a.bucket='reserved' AND b.bucket='settlement'))
+            ) THEN RAISE EXCEPTION 'invalid payout movement' USING ERRCODE='NH105'; END IF;
+            RETURN NULL;
+        END $$;
+        CREATE CONSTRAINT TRIGGER payout_direction AFTER INSERT ON money.journal
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+            WHEN (NEW.effect_kind IN ('mock_release','mock_reserve','mock_transfer'))
+            EXECUTE FUNCTION money.check_payout();
+        CREATE TABLE money.destinations (
+            id uuid PRIMARY KEY, seller uuid NOT NULL REFERENCES people.accounts(id),
+            recipient text NOT NULL CHECK(recipient IN ('mock-a','mock-b')),
+            verified_at timestamptz NOT NULL DEFAULT now(),
+            usable_at timestamptz NOT NULL, current_version boolean NOT NULL DEFAULT true,
+            UNIQUE(id,seller)
+        );
+        CREATE UNIQUE INDEX current_destination ON money.destinations(seller) WHERE current_version;
+        CREATE TABLE money.payouts (
+            id uuid PRIMARY KEY, order_id uuid NOT NULL REFERENCES market.settlements(order_id),
+            seller uuid NOT NULL, destination uuid NOT NULL, session_id uuid NOT NULL,
+            amount bigint NOT NULL CHECK(amount>0), expires_at timestamptz NOT NULL,
+            state text NOT NULL DEFAULT 'quote' CHECK(state IN ('quote','pending','paid','declined','review')),
+            released uuid UNIQUE REFERENCES money.journal(id), reserved uuid UNIQUE REFERENCES money.journal(id),
+            completed uuid UNIQUE REFERENCES money.journal(id),
+            FOREIGN KEY(destination,seller) REFERENCES money.destinations(id,seller)
+        );
+        CREATE UNIQUE INDEX one_transfer ON money.payouts(order_id) WHERE state IN ('pending','paid','review');
+        CREATE TABLE mock.transfers (
+            id uuid PRIMARY KEY, order_id uuid NOT NULL, destination uuid NOT NULL,
+            amount bigint NOT NULL CHECK(amount>0), currency text NOT NULL CHECK(currency='RUB'),
+            outcome text NOT NULL CHECK(outcome IN ('paid','declined','unsupported'))
+        );
+        CREATE TRIGGER keep_transfers BEFORE UPDATE OR DELETE OR TRUNCATE ON mock.transfers
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE VIEW money.payable AS
+            SELECT o.id,o.seller,o.title,o.amount-o.fee-coalesce(t.reserved,0)
+             + (coalesce(t.reserved,0)*o.bps+5000)/10000 AS available
+            FROM market.orders o JOIN market.settlements s ON s.order_id=o.id
+            LEFT JOIN market.refund_totals t ON t.order_id=o.id
+            WHERE s.paid_at<=now()-interval '14 days'
+            AND NOT EXISTS(SELECT FROM money.payouts p WHERE p.order_id=o.id AND p.state IN ('pending','paid','review'));
+        CREATE VIEW money.reconciliation AS
+            WITH local_ops AS (
+                SELECT 'sale' AS kind,s.receipt AS key,s.order_id,o.amount,'paid' AS status,'' AS target
+                FROM market.settlements s JOIN market.orders o ON o.id=s.order_id
+                UNION ALL SELECT 'refund',id,order_id,amount,'paid','' FROM market.refunds WHERE state='paid'
+                UNION ALL SELECT 'transfer',id,order_id,amount,state,destination::text FROM money.payouts WHERE state<>'quote'
+            ), external_ops AS (
+                SELECT 'sale' AS kind,id AS key,order_key AS order_id,amount,'paid' AS status,'' AS target
+                FROM mock.receipts WHERE confirmed AND EXISTS(SELECT FROM mock.notifications n WHERE n.receipt=mock.receipts.id)
+                UNION ALL SELECT 'refund',r.id,m.order_key,r.amount,'paid','' FROM mock.refunds r JOIN mock.receipts m ON m.id=r.receipt
+                UNION ALL SELECT 'transfer',id,order_id,amount,outcome,destination::text FROM mock.transfers
+            )
+            SELECT kind,key,coalesce(l.order_id,e.order_id) AS order_id,l.amount AS local_minor,e.amount AS mock_minor,
+                l.status AS local_state,e.status AS mock_state,
+                coalesce((l.order_id,l.amount,l.status,l.target)=(e.order_id,e.amount,e.status,e.target),false) AS matched
+            FROM local_ops l FULL JOIN external_ops e USING(kind,key);
+    END IF;
+    IF (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
+        ((tgrelid='money.journal'::regclass AND tgname='payout_direction') OR
+        (tgrelid='mock.transfers'::regclass AND tgname='keep_transfers'))) <> 2 THEN
+        RAISE EXCEPTION 'incomplete payout protection' USING ERRCODE='NH002';
+    END IF;
+    PERFORM mode FROM ops.finance_mode WHERE singleton;
+    IF NOT FOUND THEN RAISE EXCEPTION 'missing finance mode' USING ERRCODE='NH002'; END IF;
+    PERFORM id,order_id,seller,destination,amount,state,reserved,released,completed,session_id,expires_at FROM money.payouts LIMIT 0;
+    PERFORM id,recipient,verified_at,usable_at,current_version FROM money.destinations LIMIT 0;
+    PERFORM id,order_id,destination,amount,currency,outcome FROM mock.transfers LIMIT 0;
+    PERFORM available FROM money.payable LIMIT 0;
+    PERFORM kind,key,matched FROM money.reconciliation LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

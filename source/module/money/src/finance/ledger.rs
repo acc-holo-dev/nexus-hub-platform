@@ -40,6 +40,9 @@ pub struct Line {
 
 pub enum Effect<'a> {
     Sale,
+    Release,
+    Reserve,
+    Transfer,
     Fee,
     Reversal {
         original: Uuid,
@@ -59,6 +62,9 @@ pub async fn post(
     }
     let (kind, original, actor, reason) = match effect {
         Effect::Sale => ("mock_sale", None, None, None),
+        Effect::Release => ("mock_release", None, None, None),
+        Effect::Reserve => ("mock_reserve", None, None, None),
+        Effect::Transfer => ("mock_transfer", None, None, None),
         Effect::Fee => ("mock_fee", None, None, None),
         Effect::Reversal {
             original,
