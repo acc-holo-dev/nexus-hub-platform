@@ -190,7 +190,8 @@ def exercise(base, pg, relay):
     with site(port, env, base / "replacement.log"):
         exact(buyer, version, digest)
         downloads(buyer, (paid[0], newer), 404)
-        pg.sql(f"UPDATE market.entitlements SET revoked_at=now() WHERE order_id='{order.split('/')[-1]}'")
+        from native_refund import refunds
+        refunds(pg, buyer, author, mod, order, recovered)
         guest.post(CALLBACK, dict(event_id=event), 204)
         exact(buyer, version, digest)
         pg.sql(f"INSERT INTO market.antivirus_events(version_id,sha256,source,verdict,engine_database) SELECT id,sha256,'catalog','found','fixture/1' FROM market.versions WHERE id='{version}'")

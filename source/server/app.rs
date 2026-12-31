@@ -45,8 +45,17 @@ pub fn router(app: App, authority: String) -> Router {
                 post(crate::http::payment::callback),
             )
             .route("/cabinet/library", get(crate::http::library::library))
+            .route("/admin/disputes", get(crate::flows::refund::queue))
             .route("/market/mock", get(crate::http::checkout::offers))
             .route("/checkout", post(crate::http::checkout::buy))
+            .route(
+                "/cabinet/orders/{id}/refund",
+                post(crate::flows::refund::claim),
+            )
+            .route(
+                "/admin/disputes/{id}/resolve",
+                post(crate::flows::refund::resolve),
+            )
             .route("/cabinet/orders/{id}", get(crate::http::checkout::order))
     } else {
         router

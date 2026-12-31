@@ -506,6 +506,7 @@ def main():
             cargo = "cargo.exe" if WINDOWS else "cargo"
             run([cargo, "test", "--locked", "-p", "nexus-foundation"], cwd=ROOT / "source",
                 env=test_environment, timeout=180)
+            run([cargo, "test", "--locked", "-p", "nexus-money", "--lib"], cwd=ROOT / "source", env=test_environment, timeout=180)
             output = run([cargo, "test", "--locked", "-p", "nexus-money", "--test", "ledger", "--", "--ignored"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
             assert b"test result: ok. 1 passed" in output
