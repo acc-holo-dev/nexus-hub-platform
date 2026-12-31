@@ -2,7 +2,7 @@
 
 ## Первый рабочий сценарий
 
-Axum связывает обычные HTML-формы с операциями аккаунта и профиля. Tokio выполняет асинхронный ввод-вывод и остановку. Точка входа — [source/server/main.rs](../source/server/main.rs). Workspace включает приложение и библиотеку people. [Подключение PostgreSQL](../source/server/db.rs) проверяет сервер и применяет [миграцию identity](../source/database/migrations/0001_identity.sql). Askama встраивает [шаблоны](../source/web/pages/) в бинарник. Подтверждение использует локальный ящик по [инструкции запуска](local-run.md).
+Axum связывает обычные HTML-формы с операциями аккаунта и профиля. Tokio выполняет асинхронный ввод-вывод и остановку. Точка входа — [source/server/main.rs](../source/server/main.rs). Workspace включает приложение, people и market. [Подключение PostgreSQL](../source/server/db.rs) проверяет сервер и инициализирует или проверяет [единую схему](../source/database/schema.sql). Askama встраивает [шаблоны](../source/web/pages/) в бинарник. Подтверждение использует локальный ящик по [инструкции запуска](local-run.md).
 
 ## Целевой выпуск
 

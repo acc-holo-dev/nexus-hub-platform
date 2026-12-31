@@ -14,7 +14,9 @@ f=d["files"]
 tbl=d["dataDictionary"]
 paths={v["path"]:key for key,v in f.items()}
 assert len(paths)==len(f)==d["counts"]["target"]
-assert len(d["mainPaths"])==24 and len(d["retireAfterReview"])==7
+assert len(set(d["mainPaths"]))==d["counts"]["main"]
+assert len(d["retireAfterReview"])==d["counts"]["retire"]
+assert set(d["retireAfterReview"]) <= set(d["mainPaths"])
 assert len(d["directions"])==40 and len(d["areas"])==20
 assert {x for x,v in f.items() if v["delivery"]=="future"}=={k for k,v in f.items() if v["stage"]==6}
 for p in paths:
@@ -48,19 +50,27 @@ assert d["packageDependencies"]["nexus-foundation"]==[]
 assert len(tbl)==d["counts"]["tables"]
 matches=0
 for name,t in tbl.items():
-    assert t["migration"] in paths and t["writeOwner"] in paths,name
-    assert name in f[paths[t["migration"]]]["tables"],name
+    assert t["schema"] in paths and t["writeOwner"] in paths,name
+    assert name in f[paths[t["schema"]]]["tables"],name
     assert t["columns"] and t["keys"] and t["retention"],name
     cols={c.split()[0].strip("`") for c in t["columns"]}
     for key in t["keys"]:
         for target in re.findall(r"(?:references|→|->)\s*`?([a-z_]+\.[a-z_]+)",key,re.I):
             assert target in tbl,(name,key,target)
-            assert tbl[target]["migration"]<=t["migration"],(name,key,target)
+            assert tbl[target]["schema"]==t["schema"]==d["schema"],(name,key,target)
             matches+=1
-migration_seq=d["releaseMigrationOrder"]
-phases=[f[paths[p]]["stage"] for p in migration_seq]
-assert phases==sorted(phases) and all(f[paths[p]]["delivery"]=="1.0" for p in migration_seq)
-assert [int(Path(p).name.split("_")[0]) for p in migration_seq]==list(range(1,len(migration_seq)+1))
+assert d["schema"] == "source/database/schema.sql"
+assert {p for p in paths if p.endswith(".sql")} == {d["schema"]}
+assert all(t["schema"] == d["schema"] for t in tbl.values())
+project = root.resolve().parents[1]
+if (project/"source/Cargo.toml").exists():
+    assert (project/d["schema"]).is_file()
+    assert {p.name for p in (project/"source/database").rglob("*.sql")} == {"schema.sql"}
+    assert not (project/"source/database/migrations").exists()
+if (root/"TREE.txt").exists():
+    assert (root/"TREE.txt").read_text(encoding="utf-8").splitlines() == [
+        "\t".join((k, v["delivery"], v["path"])) for k,v in sorted(f.items(),key=lambda row:row[1]["path"])
+    ]
 all_apis={}
 for row in d["routes"]:
     assert row["file"] in paths
@@ -103,5 +113,5 @@ for row in d["routes"]:
         assert row["file"] == f[target]["path"]
         assert any("| " + op["route"] + " |" in line and row["file"] in line for line in routes_md.splitlines())
 assert set(d["directions"]["P09"]["entries"]) >= {"F132","F249","F072","F037","F030"}
-print(f"OK: {len(f)} paths, {len(edges)} edges, {len(packages)} acyclic crates, {len(tbl)} tables, {matches} FK target/order references, {len(all_apis)} route patterns")
+print(f"OK: {len(f)} paths, {len(edges)} edges, {len(packages)} acyclic crates, {len(tbl)} tables, {matches} FK target references, {len(all_apis)} route patterns")
 
