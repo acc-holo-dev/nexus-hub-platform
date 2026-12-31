@@ -502,19 +502,19 @@ def main():
                 pass
             with site(port, environment, base / "application.log"):
                 public, draft, version, cookies = publish(port, mailbox, environment)
-            # Имитируем базу версии 0003 с существующими пользователями и версиями.
+            # Проверяем разбор ложного срабатывания без удаления журнала.
             cargo = "cargo.exe" if WINDOWS else "cargo"
-            upgrade_environment = dict(environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
-                                       NEXUS_TEST_REVERT_QUOTA="1")
+            review_environment = dict(environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
+                                       NEXUS_TEST_REVIEW="1")
             run([cargo, "test", "--locked", "--test", "quota_fixture"],
-                cwd=ROOT / "source", env=upgrade_environment, timeout=180)
+                cwd=ROOT / "source", env=review_environment, timeout=180)
             postgres.stop()
             postgres.start()
             with site(port, environment, base / "restarted.log"):
                 hidden(Client(port), public, version)
                 wait_state(Client(port, cookies), draft, version, "revoked")
                 assert (volume / "objects" / f"{version}.zip").is_file()
-            print("PASS migration 0004 on existing data, restart and revoked ZIP remains private", flush=True)
+            print("PASS antivirus review on existing data, restart and revoked ZIP remains private", flush=True)
         finally:
             postgres.stop()
 

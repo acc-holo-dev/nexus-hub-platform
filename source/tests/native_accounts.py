@@ -1,4 +1,5 @@
 """Run the account scenario against a disposable native PostgreSQL cluster."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from http.client import HTTPConnection
 from http.cookies import SimpleCookie
@@ -344,6 +345,30 @@ def after_restart(port, cookie_sets):
     print("PASS PostgreSQL and application restart, profile/session persistence and logout revocation", flush=True)
 
 
+def verify_schema(postgres, worker, environment):
+    def sql(statement):
+        return run([
+            native_path(postgres.binary, "psql"), "-XAtqw", "-v", "ON_ERROR_STOP=1",
+            "-h", "127.0.0.1", "-p", str(postgres.port), "-U", "nexus_test", "-d", "nexus",
+        ], input=statement.encode(), env=dict(environment, PGPASSWORD=postgres.password)).strip()
+
+    with ThreadPoolExecutor(max_workers=4) as threads:
+        starts = [threads.submit(run, [worker, "schema"], env=environment) for _ in range(4)]
+        for start in starts:
+            start.result()
+    assert not sql("SELECT to_regclass('public._sqlx_migrations')")
+    sql("UPDATE ops.storage_limits SET max_owner_files = 37")
+    run([worker, "schema"], env=environment)
+    assert sql("SELECT max_owner_files FROM ops.storage_limits") == b"37"
+    sql("ALTER TABLE market.versions RENAME COLUMN scan_retry_at TO former")
+    failed = subprocess.run([worker, "schema"], env=environment, capture_output=True, timeout=30)
+    assert failed.returncode != 0 and postgres.password.encode() not in failed.stderr
+    assert sql("SELECT max_owner_files FROM ops.storage_limits") == b"37"
+    sql("ALTER TABLE market.versions RENAME COLUMN former TO scan_retry_at")
+    sql("UPDATE ops.storage_limits SET max_owner_files = 128")
+    print("PASS concurrent schema initialization, preserved quota and incomplete schema refusal", flush=True)
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Pass the absolute directory containing PostgreSQL initdb, postgres and pg_ctl.")
@@ -362,7 +387,7 @@ def main():
             port = free_port()
         launcher = ["cmd.exe", "/d", "/c", "startup.cmd"] if WINDOWS else ["./startup.sh"]
 
-        failed = subprocess.run(launcher + ["migrate"], cwd=ROOT, env=environment, capture_output=True, timeout=30)
+        failed = subprocess.run(launcher + ["schema"], cwd=ROOT, env=environment, capture_output=True, timeout=30)
         assert failed.returncode != 0
         assert b"PostgreSQL" in failed.stderr and postgres.password.encode() not in failed.stderr
         print("PASS database unavailable is diagnosed without exposing credentials", flush=True)
@@ -370,13 +395,12 @@ def main():
         try:
             postgres.start()
             print("PASS native PostgreSQL started with an ordinary database owner", flush=True)
-            for _ in range(2):
-                run(launcher + ["migrate"], cwd=ROOT, env=environment)
-            # Проверка удержания блокировки сеанса при изменении ресурсов.
             target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "source" / "target"))
             if not target.is_absolute():
                 target = ROOT / "source" / target
             worker = target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
+            verify_schema(postgres, worker, environment)
+            run(launcher + ["schema"], cwd=ROOT, env=environment)
             sandbox_checks(worker, base)
             test_environment = dict(
                 environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,
@@ -386,12 +410,10 @@ def main():
             cargo = "cargo.exe" if WINDOWS else "cargo"
             run([cargo, "test", "--locked", "--test", "session_transactions"],
                 cwd=ROOT / "source", env=test_environment, timeout=180)
-            run([cargo, "test", "--locked", "--bin", "nexus-hub", "storage_retry"],
-                cwd=ROOT / "source", env=test_environment, timeout=180)
-            run([cargo, "test", "--locked", "--bin", "nexus-hub", "worker_timeout"],
-                cwd=ROOT / "source", env=test_environment, timeout=180)
-            run([cargo, "test", "--locked", "--bin", "nexus-hub", "protected_upload"],
-                cwd=ROOT / "source", env=test_environment, timeout=180)
+            for case in ("storage_retry", "worker_timeout", "protected_upload"):
+                output = run([cargo, "test", "--locked", "--bin", "nexus-hub", case],
+                             cwd=ROOT / "source", env=test_environment, timeout=180)
+                assert re.search(rb"test result: ok\. [1-9][0-9]* passed", output), case
             print("PASS session revocation, concurrent quota, actual storage retry and publication queue", flush=True)
             with site(port, environment, base / "app.log"):
                 cookies = first_run(port, mailbox)
