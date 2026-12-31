@@ -2,7 +2,7 @@
 {% block title %}Тестовые покупки · NEXUS HUB{% endblock %}
 {% block content %}
   <h1>Тестовые покупки MTA</h1>
-  <p>Mock · без списания денег. Скачивание закрыто.</p>
+  <p>Mock · без списания денег. <a href="/cabinet/library">Моя библиотека</a></p>
   {% if items.is_empty() %}<p>Доступных предложений пока нет.</p>{% endif %}
   {% for (offer,key) in items %}
   <article class="resource-version">

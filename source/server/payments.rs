@@ -45,7 +45,11 @@ impl Mock {
 
     // Отдельная фиксация после COMMIT заказа. Таймаут теряет ответ, но не запись.
     pub async fn submit(self, pool: &PgPool, order: &Order) -> Result<bool, AppError> {
-        let inserted=sqlx::query("INSERT INTO mock.receipts(order_key,id,amount,currency,confirmed) VALUES($1,$2,$3,$4,$5) ON CONFLICT(order_key) DO NOTHING")
+        let inserted=sqlx::query("WITH receipt AS (
+ INSERT INTO mock.receipts(order_key,id,amount,currency,confirmed) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT(order_key) DO NOTHING RETURNING *)
+ INSERT INTO mock.notifications(id,receipt,merchant,order_id,amount,currency,status)
+ SELECT id,id,'nexus-test',order_key,amount,currency,CASE WHEN confirmed THEN 'paid' ELSE 'declined' END FROM receipt")
  .bind(order.id).bind(Uuid::now_v7()).bind(order.amount).bind(&order.currency).bind(!matches!(self.outcome,Outcome::Decline))
  .execute(pool).await.map_err(|_|AppError::Store)?;
         Ok(inserted.rows_affected() == 1 && matches!(self.outcome, Outcome::Timeout))

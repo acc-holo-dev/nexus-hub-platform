@@ -950,6 +950,7 @@ dependencies = [
  "libc",
  "nexus-foundation",
  "nexus-market",
+ "nexus-money",
  "nexus-people",
  "roxmltree",
  "serde",

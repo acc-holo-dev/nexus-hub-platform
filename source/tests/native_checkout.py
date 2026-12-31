@@ -2,6 +2,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from commit_relay import CommitRelay
+from hashlib import sha256
+import socketserver
+import threading
+import time
 import os
 import subprocess
 import sys
@@ -37,7 +42,46 @@ def downloads(client, resource, expected):
                 assert data.startswith(b"PK")
 
 
-def exercise(base, pg):
+CALLBACK = "/integrations/payments/mock/callback"
+
+
+def exact(client, version, digest):
+    for method in ("HEAD", "GET"):
+        _, data = http_bytes(client, method, "/files/" + version, 200)
+        if method == "GET":
+            assert sha256(data).hexdigest() == digest
+    page = client.get("/cabinet/library")
+    assert version in page and digest in page
+
+
+def once(pg, count):
+    for table in ("market.settlements", "market.entitlements", "market.outbox"):
+        assert int(pg.sql(f"SELECT count(*) FROM {table}")) == count
+    for kind in ("mock_sale", "mock_fee"):
+        assert int(pg.sql(f"SELECT count(*) FROM money.journal WHERE effect_kind='{kind}'")) == count
+
+
+def lost_ack(pg, relay, guest, event):
+    pg.sql("""
+        CREATE FUNCTION test_pause() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_sleep(2); RETURN NEW; END $$;
+        CREATE CONSTRAINT TRIGGER test_pause AFTER INSERT ON market.outbox
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_pause();
+    """)
+    with ThreadPoolExecutor(1) as threads:
+        request = threads.submit(guest.post, CALLBACK, dict(event_id=event), 503)
+        for _ in range(75):
+            if pg.sql("SELECT count(*) FROM pg_stat_activity WHERE wait_event='PgSleep'") == b"1":
+                relay.armed.set()
+                break
+            time.sleep(.02)
+        request.result()
+    assert relay.dropped.is_set()
+    pg.sql("DROP TRIGGER test_pause ON market.outbox")
+    once(pg, 2)
+
+
+def exercise(base, pg, relay):
     port = free_port()
     mail = base / "mail"
     env = dict(os.environ, NEXUS_ENV="test", NEXUS_PAYMENTS="mock",
@@ -77,23 +121,53 @@ def exercise(base, pg):
         buyer.post("/checkout", dict(form, version=free[1]), 409)
         buyer.post("/checkout", dict(form, bps=1200), 409)
         assert pg.sql("SELECT amount,currency,bps,fee,o.sha256=v.sha256 FROM market.orders o JOIN market.versions v ON v.id=o.version_id") == b"100000|RUB|1000|10000|t"
-        downloads(buyer, paid, 404)
+        version = paid[1]
+        digest = pg.sql("SELECT encode(sha256,'hex') FROM market.orders").decode()
+        exact(buyer, version, digest)
+        for stranger in (author, mod, guest):
+            downloads(stranger, paid, 404)
+        event = pg.sql("SELECT id FROM mock.notifications").decode()
+        guest.post(CALLBACK, dict(event_id=uuid.uuid4()), 404)
+        guest.post(CALLBACK, dict(event_id=event), 204)
+        for fields in ("'other',order_id,amount,currency,status", "merchant,gen_random_uuid(),amount,currency,status",
+                       "merchant,order_id,1,currency,status", "merchant,order_id,amount,'USD',status",
+                       "merchant,order_id,amount,currency,'waiting'"):
+            invalid = pg.sql(f"INSERT INTO mock.notifications SELECT gen_random_uuid(),receipt,{fields} FROM mock.notifications WHERE id='{event}' RETURNING id")
+            guest.post(CALLBACK, dict(event_id=invalid.decode()), 404)
+        again = pg.sql(f"INSERT INTO mock.notifications SELECT gen_random_uuid(),receipt,merchant,order_id,amount,currency,status FROM mock.notifications WHERE id='{event}' RETURNING id").decode()
+        with ThreadPoolExecutor(3) as threads:
+            results = [threads.submit(Client(port).post, CALLBACK, dict(event_id=e), 204) for e in (again, event)]
+            assert buyer.post("/checkout", form) == order
+            for result in results:
+                result.result()
+        once(pg, 1)
+        assert pg.sql("SELECT count(*) FROM market.payment_events") == b"2"
+        assert pg.sql("SELECT amount_minor FROM money.balance_snapshots JOIN money.accounts ON id=account_id WHERE bucket='hold'") == b"90000"
     env.update(NEXUS_MOCK_BPS="1200", NEXUS_MOCK_OUTCOME="timeout")
     pg.stop()
     pg.start()
-    with site(port, env, base / "timeout.log"):
+    proxied = dict(env, NEXUS_DATABASE_URL=pg.dsn.replace(
+        f":{pg.port}/", f":{relay.server_address[1]}/") + "?sslmode=disable")
+    with site(port, proxied, base / "timeout.log"):
         assert buyer.post("/checkout", form) == order
         assert "100 руб." in buyer.get(order)
         buyer.post("/checkout", dict(form, client_key=uuid.uuid4()), 409)
         retry = dict(form, client_key=str(uuid.uuid4()), bps="1200")
         buyer.post("/checkout", retry, 504)
         assert pg.sql("SELECT count(*) FROM mock.receipts") == b"2"
+        second = pg.sql(f"SELECT id FROM mock.receipts WHERE id<>'{event}'").decode()
+        pg.sql("ALTER TABLE market.outbox ADD CONSTRAINT test_reject CHECK(false) NOT VALID")
+        guest.post(CALLBACK, dict(event_id=second), 503)
+        once(pg, 1)
+        pg.sql("ALTER TABLE market.outbox DROP CONSTRAINT test_reject")
+        lost_ack(pg, relay, guest, second)
     pg.stop()
     pg.start()
     env.update(NEXUS_MOCK_OUTCOME="decline")
     with site(port, env, base / "decline.log"):
         recovered = buyer.post("/checkout", retry)
         assert "платёж подтверждён" in buyer.get(recovered)
+        assert pg.sql("SELECT count(*) FROM market.payment_events") == b"3"
         declined = dict(retry, client_key=str(uuid.uuid4()))
         refused = buyer.post("/checkout", declined)
         assert "платёж отклонён" in buyer.get(refused)
@@ -102,6 +176,53 @@ def exercise(base, pg):
         assert pg.sql("SELECT count(*),count(*) FILTER(WHERE confirmed) FROM mock.receipts") == b"3|2"
         downloads(guest, free, 200)
         downloads(guest, paid, 404)
+        guest.post(CALLBACK, dict(event_id=second), 204)
+        once(pg, 2)
+        draft = "/author" + paid[0]
+        newer = upload(author, draft, zip_fixture(True, seed=8), paid=True)
+        wait_state(author, draft, newer, "pending_review")
+        mod.post(f"/admin/moderation/{newer}/decision", dict(csrf=csrf(mod, "/admin/moderation"),
+                                                           decision="offer", reason="Новая версия"))
+        downloads(buyer, (paid[0], newer), 404)
+        exact(buyer, version, digest)
+    pg.stop()
+    pg.start()
+    with site(port, env, base / "replacement.log"):
+        exact(buyer, version, digest)
+        downloads(buyer, (paid[0], newer), 404)
+        pg.sql(f"UPDATE market.entitlements SET revoked_at=now() WHERE order_id='{order.split('/')[-1]}'")
+        guest.post(CALLBACK, dict(event_id=event), 204)
+        exact(buyer, version, digest)
+        pg.sql(f"INSERT INTO market.antivirus_events(version_id,sha256,source,verdict,engine_database) SELECT id,sha256,'catalog','found','fixture/1' FROM market.versions WHERE id='{version}'")
+        downloads(buyer, paid, 404)
+        assert version not in buyer.get("/cabinet/library")
+        pg.sql(f"INSERT INTO market.antivirus_events(version_id,sha256,source,verdict,engine_database) SELECT id,sha256,'catalog','clean','fixture/2' FROM market.versions WHERE id='{version}'")
+        pg.sql("SELECT market.review_false_positive(event_id,'Test independent rights') FROM market.antivirus_events WHERE verdict='found'")
+        exact(buyer, version, digest)
+        pg.sql("UPDATE market.entitlements SET revoked_at=now() WHERE revoked_at IS NULL")
+        guest.post(CALLBACK, dict(event_id=second), 204)
+        downloads(buyer, paid, 404)
+        once(pg, 2)
+    # Состязание за новый заказ до первого начисления. Вторая покупка
+    # остаётся без уведомления до сверки при следующем запуске.
+    env.update(NEXUS_MOCK_OUTCOME="timeout")
+    with site(port, env, base / "race.log"):
+        fresh = dict(retry, version=newer, client_key=str(uuid.uuid4()))
+        buyer.post("/checkout", fresh, 504)
+        current = pg.sql(f"SELECT r.id FROM mock.receipts r JOIN market.orders o ON r.order_key=o.id WHERE o.client_key='{fresh['client_key']}'").decode()
+        with ThreadPoolExecutor(2) as threads:
+            delivery = threads.submit(guest.post, CALLBACK, dict(event_id=current), 204)
+            buyer.post("/checkout", fresh)
+            delivery.result()
+        once(pg, 3)
+        buyer.post("/checkout", dict(fresh, client_key=uuid.uuid4()), 504)
+        once(pg, 3)
+    with site(port, env, base / "reconcile.log"):
+        once(pg, 4)
+        assert version not in buyer.get("/cabinet/library")
+        assert newer in buyer.get("/cabinet/library")
+        http_bytes(buyer, "GET", "/files/" + version, 404)
+    print("PASS webhook replay, atomic failure, lost COMMIT, outbox, version hash, revocation and AV", flush=True)
     env.update(NEXUS_PAYMENTS="off")
     with site(port, env, base / "off.log"):
         buyer.get("/market/mock", 404)
@@ -117,6 +238,15 @@ if __name__ == "__main__":
         db = NativePostgres(root, Path(sys.argv[1]).resolve())
         try:
             db.start()
-            exercise(root, db)
+            with socketserver.ThreadingTCPServer(("127.0.0.1", 0), CommitRelay) as relay:
+                relay.pg_port = db.port
+                relay.daemon_threads = True
+                relay.armed = threading.Event()
+                relay.dropped = threading.Event()
+                threading.Thread(target=relay.serve_forever, daemon=True).start()
+                try:
+                    exercise(root, db, relay)
+                finally:
+                    relay.shutdown()
         finally:
             db.stop()
