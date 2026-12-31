@@ -40,6 +40,11 @@ pub fn router(app: App, authority: String) -> Router {
                 "/author/resources/{id}/mock-versions",
                 post(resources::upload).layer(DefaultBodyLimit::max(MAX_ARCHIVE + 64 * 1024)),
             )
+            .route(
+                "/integrations/payments/mock/callback",
+                post(crate::http::payment::callback),
+            )
+            .route("/cabinet/library", get(crate::http::library::library))
             .route("/market/mock", get(crate::http::checkout::offers))
             .route("/checkout", post(crate::http::checkout::buy))
             .route("/cabinet/orders/{id}", get(crate::http::checkout::order))

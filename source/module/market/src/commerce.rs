@@ -1,9 +1,10 @@
+pub mod entitlements;
 use crate::resources::Error;
 use nexus_foundation::money::Rub;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-pub const LICENSE: &str = "Mock v1 · личная тестовая лицензия без передачи прав и выдачи файла";
+pub const LICENSE: &str = "Mock v2 · личное использование и повторное скачивание только этой версии без ограничения срока до отзыва права или блокировки";
 pub const PRICE: i64 = 100_000;
 
 #[derive(sqlx::FromRow)]

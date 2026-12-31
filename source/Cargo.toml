@@ -23,6 +23,7 @@ httpdate = "1"
 askama = { version = "0.14", default-features = false, features = ["config", "derive", "std"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "multipart", "query", "tokio"] }
 nexus-people = { path = "module/people" }
+nexus-money = { path = "module/money" }
 nexus-market = { path = "module/market" }
 sha2 = "0.10"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }

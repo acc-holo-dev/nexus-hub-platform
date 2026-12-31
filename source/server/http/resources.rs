@@ -340,9 +340,28 @@ pub async fn latest(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Resp
 
 pub async fn by_version(
     State(app): State<App>,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    public_download(&app, id).await
+    match public_download(&app, id).await {
+        Err(AppError::NotFound) if app.mock.is_some() => (),
+        result => return result,
+    }
+    let (_, user) = authenticate(&app, &headers)
+        .await
+        .map_err(|_| AppError::NotFound)?;
+    use nexus_market::commerce::entitlements;
+    let archive = entitlements::download(&app.pool, user.account_id(), id).await?;
+    let permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
+    let bytes = app
+        .storage
+        .read(&archive)
+        .await
+        .map_err(|_| AppError::Archive)?;
+    check_content(&app, &archive, &bytes).await?;
+    let (_, current) = authenticate(&app, &headers).await?;
+    entitlements::download(&app.pool, current.account_id(), id).await?;
+    Ok(attachment(bytes, permit))
 }
 
 async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError> {

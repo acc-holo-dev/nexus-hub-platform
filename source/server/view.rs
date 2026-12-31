@@ -166,7 +166,14 @@ pub enum AppError {
     PublicationConflict,
     Quota,
     Archive,
+    PaymentUnknown,
     CommitUnknown,
+}
+
+impl From<sqlx::Error> for AppError {
+    fn from(_: sqlx::Error) -> Self {
+        Self::Store
+    }
 }
 
 impl From<IdentityError> for AppError {
@@ -247,6 +254,10 @@ impl IntoResponse for AppError {
             Self::Quota => (
                 StatusCode::CONFLICT,
                 "Недостаточно места для загрузки. Обратитесь к администратору хранилища.",
+            ),
+            Self::PaymentUnknown => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Не удалось подтвердить запись операции. Проверьте библиотеку и повторите исходный запрос с тем же ключом.",
             ),
             Self::CommitUnknown => (
                 StatusCode::SERVICE_UNAVAILABLE,

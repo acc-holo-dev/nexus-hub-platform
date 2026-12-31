@@ -453,6 +453,56 @@ BEGIN
         RAISE EXCEPTION 'incomplete checkout' USING ERRCODE = 'NH002';
     END IF;
 
+    -- #29. Уведомления Mock проверяются по реестру, снимки #28 не меняются.
+    IF to_regclass('mock.notifications') IS NULL AND to_regclass('market.settlements') IS NULL
+       AND to_regclass('market.entitlements') IS NULL AND to_regclass('market.payment_events') IS NULL
+       AND to_regclass('market.outbox') IS NULL THEN
+        CREATE TABLE mock.notifications (
+            id uuid PRIMARY KEY,
+            receipt uuid NOT NULL REFERENCES mock.receipts(id),
+            merchant text NOT NULL,
+            order_id uuid NOT NULL,
+            amount bigint NOT NULL,
+            currency text NOT NULL,
+            status text NOT NULL
+        );
+        CREATE TRIGGER keep_notifications BEFORE UPDATE OR DELETE OR TRUNCATE ON mock.notifications
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE TABLE market.settlements (
+            order_id uuid PRIMARY KEY REFERENCES market.orders(id),
+            receipt uuid UNIQUE NOT NULL,
+            sale uuid UNIQUE NOT NULL REFERENCES money.journal(id),
+            expense uuid UNIQUE NOT NULL REFERENCES money.journal(id),
+            paid_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE market.payment_events (
+            id uuid PRIMARY KEY,
+            order_id uuid NOT NULL REFERENCES market.settlements(order_id),
+            processed_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE market.entitlements (
+            order_id uuid PRIMARY KEY REFERENCES market.settlements(order_id),
+            granted_at timestamptz NOT NULL DEFAULT now(),
+            revoked_at timestamptz
+        );
+        CREATE TABLE market.outbox (
+            order_id uuid PRIMARY KEY REFERENCES market.settlements(order_id),
+            topic text NOT NULL CHECK (topic='order.paid'),
+            created_at timestamptz NOT NULL DEFAULT now(),
+            delivered_at timestamptz
+        );
+        CREATE INDEX purchased_versions ON market.orders(buyer,version_id);
+    END IF;
+    PERFORM id,receipt,merchant,order_id,amount,currency,status FROM mock.notifications LIMIT 0;
+    PERFORM order_id,receipt,sale,expense,paid_at FROM market.settlements LIMIT 0;
+    PERFORM id,order_id,processed_at FROM market.payment_events LIMIT 0;
+    PERFORM order_id,granted_at,revoked_at FROM market.entitlements LIMIT 0;
+    PERFORM order_id,topic,created_at,delivered_at FROM market.outbox LIMIT 0;
+    IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='mock.notifications'::regclass
+        AND tgname='keep_notifications' AND tgenabled IN ('O','A')) THEN
+        RAISE EXCEPTION 'incomplete notifications' USING ERRCODE = 'NH002';
+    END IF;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

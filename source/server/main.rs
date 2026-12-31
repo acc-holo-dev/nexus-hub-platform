@@ -1,6 +1,7 @@
 mod antivirus;
 mod app;
 mod db;
+mod flows;
 mod http;
 mod jobs;
 mod mailbox;
@@ -138,6 +139,11 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let people =
         Identity::new(pool.clone()).map_err(|_| "Не удалось инициализировать защиту паролей.")?;
     let mock = payments::Mock::config(address)?;
+    if mock.is_some() {
+        flows::complete_order::reconcile(&pool)
+            .await
+            .map_err(|_| "Не удалось сверить заказы Mock")?;
+    }
     let listener = TcpListener::bind(address)
         .await
         .map_err(|error| format!("Не удалось открыть {address}: {error}"))?;

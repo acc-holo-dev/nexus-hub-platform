@@ -79,7 +79,7 @@ pub async fn buy(
         nexus_market::resources::Error::Conflict => AppError::CheckoutConflict,
         other => other.into(),
     })?;
-    tx.commit().await.map_err(|_| AppError::CommitUnknown)?;
+    tx.commit().await.map_err(|_| AppError::PaymentUnknown)?;
     let order = commerce::owned(&app.pool, user.account_id(), id).await?;
     let path = format!("/cabinet/orders/{id}");
     if Mock::lookup(&app.pool, &order).await?.is_none() && mock.submit(&app.pool, &order).await? {
@@ -91,6 +91,11 @@ pub async fn buy(
                 result: None,
             },
         ));
+    }
+    if order.license == LICENSE
+        && let Some((event, true)) = Mock::lookup(&app.pool, &order).await?
+    {
+        crate::flows::complete_order::apply(&app.pool, event).await?;
     }
     Ok(Redirect::to(&path).into_response())
 }
