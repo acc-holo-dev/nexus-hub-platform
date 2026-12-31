@@ -105,6 +105,12 @@ for s in finance["steps"]:
     assert s["flow"] and s["failure"] and s["result"]
     assert set(s["flow"] + s["related"]) <= set(f), s["issue"]
 routes_md = (root / "ROUTES.md").read_text(encoding="utf-8")
+for method in ("GET", "HEAD"):
+    for path in ("/resources/{id}/download", "/files/{id}"):
+        operation = method + " " + path
+        assert any(p["route"] == operation and p["permission"] == "file.read"
+                   for r in d["routes"] if r["direction"] == "P08" for p in r["operationPolicies"])
+        assert "| " + operation + " |" in routes_md
 for row in d["routes"]:
     if row["direction"] != "P09":
         continue

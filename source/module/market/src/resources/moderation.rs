@@ -1,3 +1,4 @@
+use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -6,9 +7,13 @@ use super::{Archive, Error, Resources, Review, ReviewItem};
 impl Resources {
     pub async fn set_moderator(&self, username: &str, enabled: bool) -> Result<(), Error> {
         let account: Uuid = sqlx::query_scalar(
-            "SELECT a.id FROM people.accounts a JOIN people.usernames u ON u.account_id = a.id              WHERE u.key = $1 AND u.kind = 'current' AND a.status = 'active'",
-        ).bind(username.trim().to_ascii_lowercase()).fetch_optional(&self.0)
-         .await?.ok_or(Error::NotFound)?;
+            "SELECT a.id FROM people.accounts a JOIN people.usernames u ON u.account_id = a.id
+             WHERE u.key = $1 AND u.kind = 'current' AND a.status = 'active'",
+        )
+        .bind(username.trim().to_ascii_lowercase())
+        .fetch_optional(&self.0)
+        .await?
+        .ok_or(Error::NotFound)?;
         let statement = if enabled {
             "INSERT INTO ops.publication_moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING"
         } else {
@@ -30,13 +35,41 @@ impl Resources {
         .await?)
     }
 
-    pub async fn review_queue(&self, actor: Uuid) -> Result<Vec<ReviewItem>, Error> {
+    pub async fn review_queue(
+        &self,
+        actor: Uuid,
+        page: Pagination,
+    ) -> Result<Page<ReviewItem>, Error> {
         if !self.can_moderate(actor).await? {
             return Err(Error::Forbidden);
         }
-        Ok(sqlx::query_as(
-            "SELECT v.id AS version_id, p.title, p.description, u.key AS author              FROM market.versions v JOIN market.products p ON p.id = v.product_id              JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'              WHERE v.state = 'pending_review' AND p.owner_id <> $1              ORDER BY v.created_at, v.id LIMIT 50",
-        ).bind(actor).fetch_all(&self.0).await?)
+        let (at, id, limit) = page.bounds();
+        let rows = sqlx::query_as(
+            "SELECT v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
+             FROM market.versions v JOIN market.products p ON p.id = v.product_id
+             JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'
+             WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery = 'free'
+               AND ($2::bigint IS NULL OR (v.created_at, v.id) >
+                    (TIMESTAMPTZ 'epoch' + $2::bigint * interval '1 microsecond', $3::uuid))
+             ORDER BY v.created_at ASC, v.id ASC LIMIT $4",
+        ).bind(actor).bind(at).bind(id).bind(limit).fetch_all(&self.0).await?;
+        Ok(Page::from_rows(
+            rows,
+            |(version_id, title, description, author, remaining, oldest_seconds, at)| {
+                (
+                    ReviewItem {
+                        version_id,
+                        title,
+                        description,
+                        author,
+                        remaining,
+                        oldest_seconds,
+                    },
+                    at,
+                    version_id,
+                )
+            },
+        ))
     }
 
     pub async fn review_archive(&self, actor: Uuid, version: Uuid) -> Result<Archive, Error> {
@@ -44,7 +77,9 @@ impl Resources {
             return Err(Error::Forbidden);
         }
         sqlx::query_as(
-            "SELECT v.id, v.size_bytes, v.sha256 FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE v.id = $1 AND v.state = 'pending_review' AND p.owner_id <> $2              AND EXISTS (SELECT 1 FROM ops.publication_moderators WHERE account_id = $2)",
+            "SELECT v.id, v.size_bytes, v.sha256 FROM market.versions v JOIN market.products p ON p.id = v.product_id
+             WHERE v.id = $1 AND v.state = 'pending_review' AND v.delivery = 'free' AND p.owner_id <> $2
+             AND EXISTS (SELECT 1 FROM ops.publication_moderators WHERE account_id = $2)",
         ).bind(version).bind(actor).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
     }
 
@@ -55,7 +90,7 @@ impl Resources {
         let (id, size_bytes, sha256, owner, state): (Uuid, i64, Vec<u8>, Uuid, String) =
             sqlx::query_as(
                 "SELECT v.id, v.size_bytes, v.sha256, p.owner_id, v.state FROM market.versions v \
-                 JOIN market.products p ON p.id = v.product_id WHERE v.id = $1",
+                 JOIN market.products p ON p.id = v.product_id WHERE v.id = $1 AND v.delivery = 'free'",
             )
             .bind(version)
             .fetch_optional(&self.0)
@@ -103,8 +138,19 @@ impl Resources {
 
         match decision {
             Review::Approve => {
+                let free: bool = sqlx::query_scalar(
+                    "SELECT delivery = 'free' FROM market.versions WHERE id = $1",
+                )
+                .bind(version)
+                .fetch_one(&mut **tx)
+                .await?;
+                if !free {
+                    return Err(Error::Conflict);
+                }
+
                 let prior: Option<Uuid> = sqlx::query_scalar(
-                    "UPDATE market.versions SET state = 'revoked', reason = 'Заменена новой версией.'                      WHERE product_id = $1 AND state = 'published' RETURNING id",
+                    "UPDATE market.versions SET state = 'revoked', reason = 'Заменена новой версией.'
+             WHERE product_id = $1 AND state = 'published' RETURNING id",
                 ).bind(product).fetch_optional(&mut **tx).await?;
                 if let Some(prior) = prior {
                     event(tx, prior, actor, "replaced", "Заменена новой версией.").await?;
@@ -169,7 +215,8 @@ async fn lock_product(
     version: Uuid,
 ) -> Result<(Uuid, Uuid), Error> {
     sqlx::query_as(
-        "SELECT p.id, p.owner_id FROM market.products p JOIN market.versions v ON v.product_id = p.id          WHERE v.id = $1 FOR UPDATE OF p",
+        "SELECT p.id, p.owner_id FROM market.products p JOIN market.versions v ON v.product_id = p.id
+             WHERE v.id = $1 FOR UPDATE OF p",
     ).bind(version).fetch_optional(&mut **tx).await?.ok_or(Error::NotFound)
 }
 

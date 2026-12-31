@@ -1,3 +1,4 @@
+use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -9,6 +10,7 @@ use super::{
 #[derive(Clone)]
 pub struct Principal {
     pub session_id: Uuid,
+    pub username: String,
     pub(super) account_id: Uuid,
 }
 
@@ -28,7 +30,6 @@ impl Principal {
 
 pub struct SessionInfo {
     pub id: Uuid,
-    pub current: bool,
 }
 
 pub enum Login {
@@ -43,7 +44,9 @@ impl Identity {
             return Err(IdentityError::Credentials);
         }
         let candidate: Option<(Uuid, String, String, String)> = sqlx::query_as(
-            "SELECT a.id, a.password_phc, u.key, a.email_delivery              FROM people.accounts a JOIN people.usernames u ON a.id = u.account_id              WHERE u.kind = 'current' AND (a.email_norm = $1 OR u.key = $1)",
+            "SELECT a.id, a.password_phc, u.key, a.email_delivery
+             FROM people.accounts a JOIN people.usernames u ON a.id = u.account_id
+             WHERE u.kind = 'current' AND (a.email_norm = $1 OR u.key = $1)",
         )
         .bind(login)
         .fetch_optional(&self.pool)
@@ -69,7 +72,9 @@ impl Identity {
 
         if status != "active" {
             let recently_sent: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM people.challenges                  WHERE account_id = $1 AND used_at IS NULL                  AND expires_at > now() + interval '29 minutes')",
+                "SELECT EXISTS(SELECT 1 FROM people.challenges
+             WHERE account_id = $1 AND used_at IS NULL
+             AND expires_at > now() + interval '29 minutes')",
             )
             .bind(account_id)
             .fetch_one(&mut *transaction)
@@ -92,7 +97,8 @@ impl Identity {
 
         let token = Token::generate()?;
         sqlx::query(
-            "INSERT INTO people.sessions (id, account_id, subject_hash, auth_epoch, idle_until, absolute_until)              VALUES ($1, $2, $3, $4, now() + interval '30 minutes', now() + interval '30 days')",
+            "INSERT INTO people.sessions (id, account_id, subject_hash, auth_epoch, idle_until, absolute_until)
+             VALUES ($1, $2, $3, $4, now() + interval '30 minutes', now() + interval '30 days')",
         )
         .bind(new_id())
         .bind(account_id)
@@ -106,51 +112,69 @@ impl Identity {
 
     pub async fn principal(&self, token: &Token) -> Result<Option<Principal>, IdentityError> {
         let mut transaction = self.pool.begin().await?;
-        let ids: Option<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT s.id, s.account_id FROM people.sessions s JOIN people.accounts a ON a.id = s.account_id              WHERE s.subject_hash = $1 AND s.revoked_at IS NULL AND s.idle_until > now()              AND s.absolute_until > now() AND a.status = 'active' AND a.auth_epoch = s.auth_epoch",
+        let ids: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+            "SELECT s.id, s.account_id, u.key FROM people.sessions s
+             JOIN people.accounts a ON a.id = s.account_id
+             JOIN people.usernames u ON u.account_id = s.account_id AND u.kind = 'current'
+             WHERE s.subject_hash = $1 AND s.revoked_at IS NULL AND s.idle_until > now()
+             AND s.absolute_until > now() AND a.status = 'active' AND a.auth_epoch = s.auth_epoch",
         )
         .bind(token.digest().as_slice())
         .fetch_optional(&mut *transaction)
         .await?;
-        let Some((session_id, account_id)) = ids else {
+        let Some((session_id, account_id, username)) = ids else {
             return Ok(None);
         };
         // Продлеваем idle не чаще раза в минуту, всегда в пределах абсолютного срока.
         sqlx::query(
-            "UPDATE people.sessions SET idle_until = LEAST(absolute_until, now() + interval '30 minutes')              WHERE id = $1 AND revoked_at IS NULL AND idle_until > now()              AND idle_until < LEAST(absolute_until, now() + interval '29 minutes')",
+            "UPDATE people.sessions SET idle_until = LEAST(absolute_until, now() + interval '30 minutes')
+             WHERE id = $1 AND revoked_at IS NULL AND idle_until > now()
+             AND idle_until < LEAST(absolute_until, now() + interval '29 minutes')",
         )
         .bind(session_id)
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
         Ok(Some(Principal {
+            username,
             session_id,
             account_id,
         }))
     }
 
-    pub async fn sessions(&self, principal: &Principal) -> Result<Vec<SessionInfo>, IdentityError> {
-        let sessions: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM people.sessions              WHERE account_id = $1 AND revoked_at IS NULL AND idle_until > now()              AND absolute_until > now() ORDER BY (id = $2) DESC, issued_at DESC LIMIT 50",
+    pub async fn sessions(
+        &self,
+        principal: &Principal,
+        page: Pagination,
+    ) -> Result<Page<SessionInfo>, IdentityError> {
+        let (at, id, limit) = page.bounds();
+        let rows = sqlx::query_as(
+            "SELECT id, (extract(epoch FROM issued_at) * 1000000)::bigint
+             FROM people.sessions WHERE account_id = $1 AND id <> $2 AND auth_epoch = (
+                   SELECT auth_epoch FROM people.accounts WHERE id = $1)
+               AND revoked_at IS NULL AND idle_until > now() AND absolute_until > now()
+               AND ($3::bigint IS NULL OR (issued_at, id) <
+                    (TIMESTAMPTZ 'epoch' + $3::bigint * interval '1 microsecond', $4::uuid))
+             ORDER BY issued_at DESC, id DESC LIMIT $5",
         )
         .bind(principal.account_id)
         .bind(principal.session_id)
+        .bind(at)
+        .bind(id)
+        .bind(limit)
         .fetch_all(&self.pool)
         .await?;
-        Ok(sessions
-            .into_iter()
-            .map(|id| SessionInfo {
-                id,
-                current: id == principal.session_id,
-            })
-            .collect())
+        Ok(Page::from_rows(rows, |(id, at)| {
+            (SessionInfo { id }, at, id)
+        }))
     }
 
     pub async fn revoke(&self, principal: &Principal, target: Uuid) -> Result<(), IdentityError> {
         let mut transaction = self.pool.begin().await?;
         lock_current_session(&mut transaction, principal).await?;
         let result = sqlx::query(
-            "UPDATE people.sessions SET revoked_at = now()              WHERE account_id = $1 AND id = $2 AND revoked_at IS NULL",
+            "UPDATE people.sessions SET revoked_at = now()
+             WHERE account_id = $1 AND id = $2 AND revoked_at IS NULL",
         )
         .bind(principal.account_id)
         .bind(target)
@@ -178,7 +202,10 @@ pub(super) async fn lock_current_session(
         return Err(IdentityError::SessionExpired);
     }
     let valid: Option<Uuid> = sqlx::query_scalar(
-        "SELECT s.id FROM people.sessions s JOIN people.accounts a ON a.id = s.account_id          WHERE s.id = $1 AND s.account_id = $2 AND s.revoked_at IS NULL          AND s.idle_until > now() AND s.absolute_until > now() AND s.auth_epoch = a.auth_epoch          FOR UPDATE OF s",
+        "SELECT s.id FROM people.sessions s JOIN people.accounts a ON a.id = s.account_id
+             WHERE s.id = $1 AND s.account_id = $2 AND s.revoked_at IS NULL
+             AND s.idle_until > now() AND s.absolute_until > now() AND s.auth_epoch = a.auth_epoch
+             FOR UPDATE OF s",
     )
     .bind(principal.session_id)
     .bind(principal.account_id)

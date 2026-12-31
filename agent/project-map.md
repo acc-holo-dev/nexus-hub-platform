@@ -7,7 +7,9 @@
 | Запуск, порт, завершение | [startup.sh](../startup.sh), [startup.cmd](../startup.cmd), [main.rs](../source/server/main.rs) | [Локальный запуск](../doc/local-run.md), эксплуатация в Release Architecture |
 | Сборка и проверки | [Cargo.toml](../source/Cargo.toml), [CI](../.github/workflows/ci.yml) | [Рабочий процесс](workflow.md), контрольные условия выпуска |
 | Аккаунт, сессия и профиль | [HTTP аккаунтов](../source/server/http/accounts.rs), [HTTP профиля](../source/server/http/profile.rs), [people/identity](../source/module/people/src/identity/mod.rs) | [Аккаунты](../doc/accounts.md), [маршруты](../doc/release-architecture/ROUTES.md), [данные](../doc/release-architecture/DATA.md) |
-| Верхняя панель, левое меню, тема | [Базовый шаблон](../source/web/layouts/base.html), полноценная оболочка запланирована | [Интерфейс](../doc/interface.md) |
+| Верхняя панель, левое меню, тема | [Базовый шаблон](../source/web/layouts/base.html), [ссылки](../source/web/partials/sections.html), [модель](../source/server/view.rs), [тема и клавиатура](../source/web/scripts/shell.js) | [Интерфейс](../doc/interface.md) |
+| Списки и переходы | [Границы страницы](../source/module/foundation/src/lib.rs), [кнопка](../source/web/partials/pagination.html) | [Интерфейс](../doc/interface.md) |
+| Проверка ZIP | [Процесс и очередь](../source/server/jobs/scan.rs), [проверка содержимого](../source/server/jobs/scan/validate.rs) | [Публикация](../doc/publication.md) |
 | Бесплатная публикация MTA | [Модуль market](../source/module/market/src/resources/mod.rs), [HTTP](../source/server/http/resources.rs) | [Как опубликовать](../doc/publication.md) |
 | Торговля, права и финансы | [План #26 и очередь разработки](../doc/finance/README.md), реализация по отдельным задачам | [Границы](../doc/finance/architecture.md), [учёт](../doc/finance/accounting.md), [приёмка](../doc/finance/acceptance.md), [восстановление](../doc/finance/recovery.md) |
 | Сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |

@@ -933,6 +933,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
+name = "nexus-foundation"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "nexus-hub"
 version = "0.1.0"
 dependencies = [
@@ -940,6 +948,7 @@ dependencies = [
  "axum",
  "httpdate",
  "libc",
+ "nexus-foundation",
  "nexus-market",
  "nexus-people",
  "roxmltree",
@@ -957,6 +966,7 @@ dependencies = [
 name = "nexus-market"
 version = "0.1.0"
 dependencies = [
+ "nexus-foundation",
  "sqlx",
  "uuid",
 ]
@@ -966,6 +976,7 @@ name = "nexus-people"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "nexus-foundation",
  "rand_core",
  "sha2",
  "sqlx",

@@ -2,8 +2,11 @@
 {% block title %}Модерация MTA · NEXUS HUB{% endblock %}
 {% block content %}
   <h1>Модерация ресурсов MTA</h1>
-  {% if resources.is_empty() %}<p>Очередь пуста.</p>{% endif %}
-  {% for resource in resources %}
+  {% if resources.items.is_empty() %}<p>Очередь пуста.</p>{% endif %}
+  {% if let Some(first) = resources.items.first() %}
+    <p>Осталось в очереди от этой страницы — {{ first.remaining }}. Старейшая заявка в этой выборке загружена {{ first.oldest_seconds / 60 }} мин назад.</p>
+  {% endif %}
+  {% for resource in resources.items %}
   <section class="resource-version">
     <h2>{{ resource.title }}</h2>
     <p>Автор @{{ resource.author }}</p>
@@ -20,4 +23,6 @@
     </form>
   </section>
   {% endfor %}
+  {% let list = resources %}
+  {% include "partials/pagination.html" %}
 {% endblock %}

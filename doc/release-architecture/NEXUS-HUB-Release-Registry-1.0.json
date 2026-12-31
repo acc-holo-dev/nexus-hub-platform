@@ -123,7 +123,7 @@
     "future": 2,
     "links": 1322,
     "tables": 140,
-    "endpoints": 153,
+    "endpoints": 154,
     "screens": 44,
     "existing": 46,
     "move": 1,
@@ -11923,11 +11923,13 @@
       "owner": "platform.http",
       "routes": [
         "GET /resources/{id}/download",
+        "HEAD /resources/{id}/download",
         "GET /files/{id}",
         "HEAD /files/{id}"
       ],
       "permissions": [
         "GET /resources/{id}/download · file.read · Гость только для опубликованной бесплатной версии",
+        "HEAD /resources/{id}/download · file.read · Гость только для опубликованной бесплатной версии",
         "GET /files/{id} · file.read · ACL родительского объекта; гостю доступно только опубликованное и бесплатное",
         "HEAD /files/{id} · file.read · Та же политика выдачи, включая метаданные"
       ],
@@ -11945,6 +11947,7 @@
       "contract": "Скачивание опубликованного бесплатного файла с квотами и проверкой версии",
       "input": [
         "GET /resources/{id}/download",
+        "HEAD /resources/{id}/download",
         "GET /files/{id}",
         "HEAD /files/{id}"
       ],
@@ -21214,6 +21217,7 @@
       "view": "source/web/pages/marketplace/download.html",
       "endpoint": "GET /resources/{id}/download",
       "operations": [
+        "HEAD /resources/{id}/download",
         "GET /files/{id}",
         "HEAD /files/{id}"
       ],
@@ -21221,6 +21225,11 @@
       "operationPolicies": [
         {
           "route": "GET /resources/{id}/download",
+          "permission": "file.read",
+          "condition": "Гость только для опубликованной бесплатной версии"
+        },
+        {
+          "route": "HEAD /resources/{id}/download",
           "permission": "file.read",
           "condition": "Гость только для опубликованной бесплатной версии"
         },

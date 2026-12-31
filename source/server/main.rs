@@ -44,7 +44,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [arg] if matches!(arg.as_str(), "--help" | "-h") => {
             println!(
-                "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]\n\
+                "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
                  NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)"
@@ -56,7 +56,13 @@ async fn run() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         [command, action] if command == "storage" && action == "audit" => {
-            audit_storage().await?;
+            audit_storage(false).await?;
+            return Ok(());
+        }
+        [command, action, flag]
+            if command == "storage" && action == "audit" && flag == "--strict" =>
+        {
+            audit_storage(true).await?;
             return Ok(());
         }
         [command, action, id, directory] if command == "storage" && action == "isolate" => {
@@ -82,7 +88,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "serve" => {}
         _ => {
             return Err(
-                "Usage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit | storage isolate UUID DIR | --help]".into(),
+                "Usage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]".into(),
             );
         }
     }
@@ -180,7 +186,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-async fn audit_storage() -> Result<(), Box<dyn Error>> {
+async fn audit_storage(strict: bool) -> Result<(), Box<dyn Error>> {
     let path = storage_path_from_env()?;
     let storage = storage::Storage::open_existing(path)?;
     let (pool, _) = db::connect().await?;
@@ -200,6 +206,11 @@ async fn audit_storage() -> Result<(), Box<dyn Error>> {
         report.unexpected
     );
     println!("hash_mismatch={}", report.hash_mismatch.len());
+    let consistent = report.missing.is_empty()
+        && report.orphan.is_empty()
+        && report.size_mismatch.is_empty()
+        && report.hash_mismatch.is_empty()
+        && report.unexpected == 0;
     for id in report.missing {
         println!("missing {id}");
     }
@@ -211,6 +222,9 @@ async fn audit_storage() -> Result<(), Box<dyn Error>> {
     }
     for id in report.hash_mismatch {
         println!("hash_mismatch {id}");
+    }
+    if strict && !consistent {
+        return Err("Обнаружены расхождения в хранилище.".into());
     }
     Ok(())
 }

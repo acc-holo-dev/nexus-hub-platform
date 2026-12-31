@@ -259,12 +259,16 @@ impl Storage {
         tokio::task::spawn_blocking(move || {
             let max_bytes = u64::try_from(max_bytes).map_err(io::Error::other)?;
             let max_files = u64::try_from(max_files).map_err(io::Error::other)?;
+            let Some(budget) = max_bytes.checked_sub(incoming as u64) else {
+                return Ok(false);
+            };
             let mut used = 0u64;
             let mut count = 0u64;
             #[cfg(windows)]
             windows::directory(&directory)?;
             for entry in fs::read_dir(directory.as_ref())? {
-                let metadata = fs::symlink_metadata(entry?.path())?;
+                // DirEntry не следует по символьным ссылкам и использует данные перечисления на Windows.
+                let metadata = entry?.metadata()?;
                 if !metadata.file_type().is_file() {
                     return Err(io::Error::other(
                         "В хранилище обнаружен неожиданный объект.",
@@ -276,14 +280,11 @@ impl Storage {
                 count = count
                     .checked_add(1)
                     .ok_or_else(|| io::Error::other("Переполнение числа файлов."))?;
-                if used > max_bytes || count >= max_files {
+                if used > budget || count >= max_files {
                     return Ok(false);
                 }
             }
-            Ok(used
-                .checked_add(incoming as u64)
-                .is_some_and(|size| size <= max_bytes)
-                && count < max_files)
+            Ok(count < max_files)
         })
         .await
         .map_err(io::Error::other)?

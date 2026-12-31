@@ -1,3 +1,4 @@
+use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -120,10 +121,32 @@ impl Resources {
         Ok(id)
     }
 
-    pub async fn owned(&self, owner: Uuid) -> Result<Vec<Resource>, Error> {
-        Ok(sqlx::query_as(
-            "SELECT id, title, description FROM market.products WHERE owner_id = $1 ORDER BY created_at DESC, id LIMIT 50",
-        ).bind(owner).fetch_all(&self.0).await?)
+    pub async fn owned(&self, owner: Uuid, page: Pagination) -> Result<Page<Resource>, Error> {
+        let (at, id, limit) = page.bounds();
+        let rows = sqlx::query_as(
+            "SELECT id, title, description, (extract(epoch FROM created_at) * 1000000)::bigint
+             FROM market.products WHERE owner_id = $1
+               AND ($2::bigint IS NULL OR (created_at, id) <
+                    (TIMESTAMPTZ 'epoch' + $2::bigint * interval '1 microsecond', $3::uuid))
+             ORDER BY created_at DESC, id DESC LIMIT $4",
+        )
+        .bind(owner)
+        .bind(at)
+        .bind(id)
+        .bind(limit)
+        .fetch_all(&self.0)
+        .await?;
+        Ok(Page::from_rows(rows, |(id, title, description, at)| {
+            (
+                Resource {
+                    id,
+                    title,
+                    description,
+                },
+                at,
+                id,
+            )
+        }))
     }
 
     pub async fn draft(&self, owner: Uuid, id: Uuid) -> Result<Resource, Error> {
@@ -137,10 +160,31 @@ impl Resources {
         .ok_or(Error::NotFound)
     }
 
-    pub async fn versions(&self, owner: Uuid, resource: Uuid) -> Result<Vec<Version>, Error> {
-        Ok(sqlx::query_as(
-            "SELECT v.id, v.state, v.reason FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE p.id = $1 AND p.owner_id = $2 ORDER BY v.created_at DESC, v.id DESC LIMIT 50",
-        ).bind(resource).bind(owner).fetch_all(&self.0).await?)
+    pub async fn versions(
+        &self,
+        owner: Uuid,
+        resource: Uuid,
+        page: Pagination,
+    ) -> Result<Page<Version>, Error> {
+        let (at, id, limit) = page.bounds();
+        let rows = sqlx::query_as(
+            "SELECT v.id, v.state, v.reason, (extract(epoch FROM v.created_at) * 1000000)::bigint
+             FROM market.versions v JOIN market.products p ON p.id = v.product_id
+             WHERE p.id = $1 AND p.owner_id = $2
+               AND ($3::bigint IS NULL OR (v.created_at, v.id) <
+                    (TIMESTAMPTZ 'epoch' + $3::bigint * interval '1 microsecond', $4::uuid))
+             ORDER BY v.created_at DESC, v.id DESC LIMIT $5",
+        )
+        .bind(resource)
+        .bind(owner)
+        .bind(at)
+        .bind(id)
+        .bind(limit)
+        .fetch_all(&self.0)
+        .await?;
+        Ok(Page::from_rows(rows, |(id, state, reason, at)| {
+            (Version { id, state, reason }, at, id)
+        }))
     }
 
     /// Лимиты блокируются до записи файла и удерживаются до фиксации версии.
@@ -183,7 +227,8 @@ impl Resources {
         archive: &Archive,
     ) -> Result<(), Error> {
         let result = sqlx::query(
-            "INSERT INTO market.versions (id, product_id, size_bytes, sha256)              SELECT $1, p.id, $4, $5 FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
+            "INSERT INTO market.versions (id, product_id, size_bytes, sha256, delivery)
+             SELECT $1, p.id, $4, $5, 'free' FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
         ).bind(archive.id).bind(resource).bind(owner).bind(archive.size_bytes).bind(&archive.sha256)
             .execute(&mut **transaction).await;
         match result {
@@ -204,7 +249,8 @@ impl Resources {
         let mut transaction = self.0.begin().await?;
         // После обрыва процесса блокировка освобождается, запись остаётся в очереди.
         let archive = sqlx::query_as(
-            "SELECT id, size_bytes, sha256 FROM market.versions WHERE state = 'quarantine' AND (scan_retry_at IS NULL OR scan_retry_at <= now())              ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+            "SELECT id, size_bytes, sha256 FROM market.versions WHERE state = 'quarantine' AND (scan_retry_at IS NULL OR scan_retry_at <= now())
+             ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED",
         ).fetch_optional(&mut *transaction).await?;
         Ok(archive.map(|archive| ScanClaim {
             transaction,
@@ -212,26 +258,58 @@ impl Resources {
         }))
     }
 
-    pub async fn catalog(&self) -> Result<Vec<Resource>, Error> {
+    pub async fn latest_free(&self) -> Result<Vec<Resource>, Error> {
         Ok(sqlx::query_as(
-            "SELECT p.id, p.title, p.description FROM market.versions v JOIN market.products p ON p.id = v.product_id              WHERE p.game = 'mta' AND v.state = 'published' ORDER BY v.published_at DESC, v.id DESC LIMIT 50",
-        ).fetch_all(&self.0).await?)
+            "SELECT p.id, p.title, left(p.description,140) AS description
+             FROM market.versions v JOIN market.products p ON p.id = v.product_id
+             WHERE p.game = 'mta' AND v.state = 'published' AND v.delivery = 'free'
+             ORDER BY v.published_at DESC, v.id DESC LIMIT 4",
+        )
+        .fetch_all(&self.0)
+        .await?)
+    }
+
+    pub async fn catalog(&self, page: Pagination) -> Result<Page<Resource>, Error> {
+        let (at, id, limit) = page.bounds();
+        let rows = sqlx::query_as(
+            "SELECT p.id, p.title, p.description, v.id, (extract(epoch FROM v.published_at) * 1000000)::bigint
+             FROM market.versions v JOIN market.products p ON p.id = v.product_id
+             WHERE p.game = 'mta' AND v.state = 'published' AND v.delivery = 'free'
+               AND ($1::bigint IS NULL OR (v.published_at, v.id) <
+                    (TIMESTAMPTZ 'epoch' + $1::bigint * interval '1 microsecond', $2::uuid))
+             ORDER BY v.published_at DESC, v.id DESC LIMIT $3",
+        ).bind(at).bind(id).bind(limit).fetch_all(&self.0).await?;
+        Ok(Page::from_rows(
+            rows,
+            |(id, title, description, version, at)| {
+                (
+                    Resource {
+                        id,
+                        title,
+                        description,
+                    },
+                    at,
+                    version,
+                )
+            },
+        ))
     }
 
     pub async fn published(&self, id: Uuid) -> Result<Resource, Error> {
         sqlx::query_as(
-            "SELECT p.id, p.title, p.description FROM market.products p JOIN market.versions v ON v.product_id = p.id              WHERE p.id = $1 AND v.state = 'published'",
+            "SELECT p.id, p.title, p.description FROM market.products p JOIN market.versions v ON v.product_id = p.id
+             WHERE p.id = $1 AND v.state = 'published' AND v.delivery = 'free'",
         ).bind(id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
     }
 
     pub async fn download(&self, version: Uuid) -> Result<Archive, Error> {
-        sqlx::query_as("SELECT id, size_bytes, sha256 FROM market.versions WHERE id = $1 AND state = 'published'")
+        sqlx::query_as("SELECT id, size_bytes, sha256 FROM market.versions WHERE id = $1 AND state = 'published' AND delivery = 'free'")
             .bind(version).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
     }
 
     pub async fn published_version(&self, resource: Uuid) -> Result<Uuid, Error> {
         sqlx::query_scalar(
-            "SELECT id FROM market.versions WHERE product_id = $1 AND state = 'published'",
+            "SELECT id FROM market.versions WHERE product_id = $1 AND state = 'published' AND delivery = 'free'",
         )
         .bind(resource)
         .fetch_optional(&self.0)

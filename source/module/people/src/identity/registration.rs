@@ -79,14 +79,16 @@ impl Identity {
         let mut transaction = self.pool.begin().await?;
         // Обновление аккаунта и использование кода происходят одним коммитом.
         let account_id: Option<uuid::Uuid> = sqlx::query_scalar(
-            "SELECT a.id FROM people.accounts a JOIN people.challenges c ON a.id = c.account_id              WHERE c.digest = $1 AND c.purpose = 'email_verify' AND a.status = 'pending' FOR UPDATE OF a",
+            "SELECT a.id FROM people.accounts a JOIN people.challenges c ON a.id = c.account_id
+             WHERE c.digest = $1 AND c.purpose = 'email_verify' AND a.status = 'pending' FOR UPDATE OF a",
         )
         .bind(digest.as_slice())
         .fetch_optional(&mut *transaction)
         .await?;
         let account_id = account_id.ok_or(IdentityError::InvalidConfirmation)?;
         let result = sqlx::query(
-            "UPDATE people.challenges SET used_at = now()              WHERE digest = $1 AND account_id = $2 AND used_at IS NULL AND expires_at > now()",
+            "UPDATE people.challenges SET used_at = now()
+             WHERE digest = $1 AND account_id = $2 AND used_at IS NULL AND expires_at > now()",
         )
         .bind(digest.as_slice())
         .bind(account_id)
@@ -110,7 +112,8 @@ pub(super) async fn write_challenge(
 ) -> Result<Token, IdentityError> {
     let token = Token::generate()?;
     sqlx::query(
-        "INSERT INTO people.challenges (id, account_id, purpose, digest, expires_at)          VALUES ($1, $2, 'email_verify', $3, now() + interval '30 minutes')",
+        "INSERT INTO people.challenges (id, account_id, purpose, digest, expires_at)
+             VALUES ($1, $2, 'email_verify', $3, now() + interval '30 minutes')",
     )
     .bind(new_id())
     .bind(account_id)

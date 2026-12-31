@@ -3,16 +3,34 @@ use axum::{
     http::StatusCode,
     response::{Html, IntoResponse, Redirect, Response},
 };
+use nexus_foundation::Page;
 use nexus_market::resources::{Error as MarketError, Resource, ReviewItem, Version};
 use nexus_people::identity::{IdentityError, PrivateProfile, PublicProfile, SessionInfo};
 
 #[derive(Template)]
 #[template(path = "pages/home.html")]
-pub struct Home;
+pub struct Home {
+    pub shell: Shell,
+    pub latest: Vec<Resource>,
+}
+
+#[derive(Default)]
+pub struct Shell {
+    pub username: Option<String>,
+    pub moderator: bool,
+    pub section: &'static str,
+}
+
+pub struct SubmittedProfile {
+    pub display_name: String,
+    pub bio: String,
+    pub show_bio: bool,
+}
 
 #[derive(Template)]
 #[template(path = "pages/accounts/auth.html")]
 pub struct Auth {
+    pub shell: Shell,
     pub title: &'static str,
     pub step: &'static str,
     pub csrf: String,
@@ -23,6 +41,7 @@ impl Auth {
     pub fn register() -> Self {
         Self {
             title: "Создать аккаунт",
+            shell: Shell::default(),
             step: "register",
             csrf: String::new(),
             confirmation: None,
@@ -32,6 +51,7 @@ impl Auth {
     pub fn login() -> Self {
         Self {
             title: "Вход",
+            shell: Shell::default(),
             step: "login",
             csrf: String::new(),
             confirmation: None,
@@ -41,6 +61,7 @@ impl Auth {
     pub fn verify(confirmation: Option<String>) -> Self {
         Self {
             title: "Подтверждение почты",
+            shell: Shell::default(),
             step: "verify",
             csrf: String::new(),
             confirmation,
@@ -51,55 +72,77 @@ impl Auth {
 #[derive(Template)]
 #[template(path = "pages/workspace/profile.html")]
 pub struct Cabinet {
+    pub shell: Shell,
     pub profile: PrivateProfile,
     pub csrf: String,
-    pub sessions: Vec<SessionInfo>,
+    pub submitted: Option<SubmittedProfile>,
+    pub sessions: Page<SessionInfo>,
+}
+
+impl Cabinet {
+    fn fields(&self) -> (&str, &str, bool) {
+        if let Some(draft) = &self.submitted {
+            (&draft.display_name, &draft.bio, draft.show_bio)
+        } else {
+            (
+                &self.profile.display_name,
+                &self.profile.bio,
+                self.profile.show_bio,
+            )
+        }
+    }
 }
 
 #[derive(Template)]
 #[template(path = "pages/accounts/profile.html")]
 pub struct Public {
+    pub shell: Shell,
     pub profile: PublicProfile,
 }
 
 #[derive(Template)]
 #[template(path = "pages/errors/problem.html")]
 struct Problem {
+    pub shell: Shell,
     message: &'static str,
 }
 
 #[derive(Template)]
 #[template(path = "pages/workspace/resources.html")]
 pub struct Workshop {
+    pub shell: Shell,
     pub csrf: String,
-    pub resources: Vec<Resource>,
-    pub moderator: bool,
+    pub resources: Page<Resource>,
 }
 
 #[derive(Template)]
 #[template(path = "pages/workspace/resource.html")]
 pub struct Draft {
+    pub shell: Shell,
     pub resource: Resource,
-    pub versions: Vec<Version>,
+    pub versions: Page<Version>,
     pub csrf: String,
 }
 
 #[derive(Template)]
 #[template(path = "pages/administration/moderation.html")]
 pub struct Queue {
-    pub resources: Vec<ReviewItem>,
+    pub shell: Shell,
+    pub resources: Page<ReviewItem>,
     pub csrf: String,
 }
 
 #[derive(Template)]
 #[template(path = "pages/marketplace/catalog.html")]
 pub struct Catalog {
-    pub resources: Vec<Resource>,
+    pub shell: Shell,
+    pub resources: Page<Resource>,
 }
 
 #[derive(Template)]
 #[template(path = "pages/marketplace/resource.html")]
 pub struct Published {
+    pub shell: Shell,
     pub resource: Resource,
 }
 
@@ -211,7 +254,13 @@ impl IntoResponse for AppError {
                 "Не удалось записать письмо в локальный ящик. Проверьте доступ к каталогу и повторите.",
             ),
         };
-        let mut response = render(status, Problem { message });
+        let mut response = render(
+            status,
+            Problem {
+                shell: Shell::default(),
+                message,
+            },
+        );
         if status == StatusCode::TOO_MANY_REQUESTS {
             response.headers_mut().insert(
                 axum::http::header::RETRY_AFTER,

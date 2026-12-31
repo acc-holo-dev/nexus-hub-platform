@@ -46,6 +46,8 @@ pub struct ReviewItem {
     pub title: String,
     pub description: String,
     pub author: String,
+    pub remaining: i64,
+    pub oldest_seconds: i64,
 }
 
 #[derive(Clone, Copy)]

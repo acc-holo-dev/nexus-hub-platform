@@ -68,11 +68,15 @@ pub async fn catalog(
     if ADDRESS.get().is_none() {
         return;
     }
-    loop {
+    let idle = Duration::from_secs(2);
+    let mut delay = idle;
+    let mut batch = 0;
+    while !*stop.borrow() {
         tokio::select! {
             _ = stop.changed() => return,
-            _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+            _ = tokio::time::sleep(delay) => {}
         }
+        delay = idle;
         let (archive, _guard) = match resources.due_archive().await {
             Ok(Some(archive)) => archive,
             Ok(None) => continue,
@@ -91,7 +95,13 @@ pub async fn catalog(
             }
         };
         if result.is_err() {
+            batch = 0;
             eprintln!("ClamAV: проверьте журнал версии {}", archive.id);
+        } else if batch < 3 {
+            batch += 1;
+            delay = Duration::from_millis(100);
+        } else {
+            batch = 0;
         }
     }
 }

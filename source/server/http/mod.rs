@@ -62,3 +62,32 @@ pub async fn authorize(
     check_csrf(&token, submitted)?;
     Ok(principal)
 }
+
+use crate::view::Shell;
+
+pub async fn member_shell(
+    app: &App,
+    principal: &Principal,
+    section: &'static str,
+) -> Result<Shell, AppError> {
+    Ok(Shell {
+        username: Some(principal.username.clone()),
+        moderator: app.resources.can_moderate(principal.account_id()).await?,
+        section,
+    })
+}
+
+pub async fn shell(
+    app: &App,
+    headers: &HeaderMap,
+    section: &'static str,
+) -> Result<Shell, AppError> {
+    match authenticate(app, headers).await {
+        Ok((_, principal)) => member_shell(app, &principal, section).await,
+        Err(AppError::SignIn) => Ok(Shell {
+            section,
+            ..Shell::default()
+        }),
+        Err(error) => Err(error),
+    }
+}

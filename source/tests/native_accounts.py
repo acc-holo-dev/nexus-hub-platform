@@ -150,6 +150,12 @@ class NativePostgres:
     def dsn(self):
         return f"postgresql://nexus_test:{self.password}@127.0.0.1:{self.port}/nexus"
 
+    def sql(self, statement):
+        return run([
+            native_path(self.binary, "psql"), "-XAtqw", "-v", "ON_ERROR_STOP=1",
+            "-h", "127.0.0.1", "-p", str(self.port), "-U", "nexus_test", "-d", "nexus",
+        ], input=statement.encode(), env=dict(os.environ, PGPASSWORD=self.password)).strip()
+
     def start(self):
         run([
             native_path(self.binary, "pg_ctl"), "-D", str(self.data), "-l", str(self.log),
@@ -198,7 +204,7 @@ class Client:
                         else:
                             self.cookies[name] = morsel.value
             # Query strings may contain a private verification token.
-            assert response.status == status, (method, urlsplit(path).path, response.status, status)
+            assert response.status in (status if isinstance(status, tuple) else (status,)), (method, urlsplit(path).path, response.status, status)
             assert response.getheader("Referrer-Policy") == "strict-origin"
             return response.getheader("Location"), body
         finally:
@@ -299,7 +305,28 @@ def first_run(port, mailbox):
     login(bob, "bob")
     login(spare, "alice")
 
-    payload = dict(display_name="Алиса", bio="<strong>private bio</strong>", csrf=csrf(alice, "/cabinet"))
+    assert 'href="/login"' in guest.get("/") and 'href="/cabinet"' not in guest.get("/")
+    for path in ("/", "/cabinet", "/market", "/profile/bob", "/author/resources"):
+        page = alice.get(path)
+        assert "@alice" in page and 'href="/register"' not in page
+        assert 'href="/admin/moderation"' not in page and 'href="/login"' not in page
+    page = alice.get("/cabinet")
+    revision = form_value(page, "version")
+    def write(client, label):
+        form = dict(display_name=label, bio="<b>" + label + "</b>",
+                    csrf=csrf(client, "/cabinet"), version=revision)
+        return client.request("POST", "/cabinet/profile", (303, 409), form)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        futures = [threads.submit(write, alice, "Left"), threads.submit(write, spare, "Right")]
+        results = [f.result() for f in futures]
+    assert [r[0] for r in results].count("/cabinet") == 1
+    conflict = next(body for location, body in results if not location)
+    assert "Профиль уже изменён" in conflict and "Left" in conflict and "Right" in conflict
+    assert "<b>" not in conflict and int(form_value(conflict, "version")) == int(revision) + 1
+    page = alice.get("/cabinet")
+    assert form_value(page, "version") == form_value(conflict, "version")
+    print("PASS concurrent profile writes, one conflict with escaped draft and current version", flush=True)
+    payload = dict(display_name="Алиса", version=form_value(page, "version"), bio="<strong>private bio</strong>", csrf=csrf(alice, "/cabinet"))
     alice.post("/cabinet/profile", payload)
     assert "private bio" in alice.get("/cabinet")
     public = bob.get("/profile/alice")
@@ -313,7 +340,7 @@ def first_run(port, mailbox):
     alice.post("/cabinet/profile", payload, 403, headers={"Origin": "http://example.test"})
     assert "Алиса" in guest.get("/profile/alice")
 
-    visible = dict(payload, show_bio="yes", bio="<strong>public bio</strong>")
+    visible = dict(payload, version=form_value(alice.get("/cabinet"), "version"), show_bio="yes", bio="<strong>public bio</strong>")
     alice.post("/cabinet/profile", visible)
     public = guest.get("/profile/alice")
     assert "&lt;strong&gt;" in public or "&#60;strong&#62;" in public
@@ -328,8 +355,74 @@ def first_run(port, mailbox):
     spare_cookie = dict(spare.cookies)
     alice.post(target, {"csrf": csrf(alice, "/cabinet")})
     assert Client(port, spare_cookie).request("GET", "/cabinet", 303)[0] == "/login"
+    assert 'href="/login"' in Client(port, spare_cookie).get("/")
     print("PASS two accounts, explicit confirmation, denied cross-account changes, CSRF, public projection and server-side revoke", flush=True)
     return dict(alice.cookies), dict(bob.cookies), spare_cookie
+
+
+def verify_pages(postgres, port, cookies):
+    sql = postgres.sql
+    alice, bob = (Client(port, dict(c)) for c in cookies[:2])
+    guest = Client(port)
+    sql("""
+        INSERT INTO ops.publication_moderators(account_id)
+          SELECT account_id FROM people.usernames WHERE key='bob';
+        INSERT INTO market.products(id, owner_id, title, description, created_at)
+          SELECT gen_random_uuid(), account_id, 'page-' || n, '', now() FROM people.usernames,
+            generate_series(1,101) n WHERE key='alice';
+        INSERT INTO market.versions(id, product_id, delivery, state, size_bytes, sha256, published_at)
+          SELECT gen_random_uuid(), id, 'free', 'published', 1, decode(repeat('00',32),'hex'), now()
+          FROM market.products WHERE title LIKE 'page-%';
+        INSERT INTO market.versions(id, product_id, delivery, state, size_bytes, sha256, created_at)
+          SELECT gen_random_uuid(), id, 'free', 'pending_review', 1, decode(repeat('00',32),'hex'), now()-interval '1 day'
+          FROM market.products WHERE title LIKE 'page-%';
+        INSERT INTO market.versions(id, product_id, delivery, state, size_bytes, sha256)
+          SELECT gen_random_uuid(), id, 'free', 'rejected', 1, decode(repeat('00',32),'hex')
+          FROM market.products, generate_series(1,99) WHERE title='page-1';
+        INSERT INTO people.sessions(id,account_id,auth_epoch,subject_hash,idle_until,absolute_until)
+          SELECT gen_random_uuid(),a.id,a.auth_epoch,sha256(n::text::bytea),now()+interval '10 minutes',
+                 now()+interval '1 day' FROM people.accounts a JOIN people.usernames u ON a.id=u.account_id,
+                 generate_series(1,101) n WHERE u.key='alice';
+    """)
+    draft = "/author/resources/" + sql("SELECT id FROM market.products WHERE title='page-1'").decode()
+    expected = {str(n) for n in range(1,102)}
+    checks = [
+        (guest, "/market", r"page-([0-9]+)"),
+        (alice, "/author/resources", r"page-([0-9]+)"),
+        (bob, "/admin/moderation", r"page-([0-9]+)"),
+        (alice, draft, r'id="version-([^"]+)"'),
+        (alice, "/cabinet", r'action="/cabinet/sessions/([^"]+)/revoke"'),
+    ]
+    pages = [client.get(path) for client, path, _ in checks]
+    assert 'href="/admin/moderation"' in bob.get("/cabinet")
+    sql("""
+        WITH product AS (
+          INSERT INTO market.products(id,owner_id,title,description)
+          SELECT gen_random_uuid(),account_id,'newer','' FROM people.usernames WHERE key='alice' RETURNING id
+        )
+        INSERT INTO market.versions(id,product_id,delivery,state,size_bytes,sha256,published_at)
+          SELECT gen_random_uuid(),id,'free','published',1,decode(repeat('00',32),'hex'),now() FROM product;
+    """)
+    for (client, path, pattern), page in zip(checks, pages):
+        seen = []
+        for number in range(3):
+            values = re.findall(pattern, page)
+            assert len(values) == (50, 50, 1)[number], (path, number, len(values))
+            seen.extend(values)
+            next_link = re.search(r'rel="next" href="([^"]+)"', page)
+            assert bool(next_link) == (number < 2)
+            if next_link:
+                page = client.get(path + next_link[1])
+        assert len(set(seen)) == 101
+        if pattern.startswith("page-"):
+            assert set(seen) == expected
+        client.get(path + "?after=invalid", 400)
+    bob.get(draft, 404)
+    assert "page-" not in bob.get("/author/resources")
+    sql("DELETE FROM ops.publication_moderators WHERE account_id IN (SELECT account_id FROM people.usernames WHERE key='bob')")
+    assert 'href="/admin/moderation"' not in bob.get("/cabinet")
+    bob.get("/admin/moderation", 403)
+    print("PASS 5 lists of 101 tied rows, concurrent insert, role grant and revoke, malformed cursor", flush=True)
 
 
 def after_restart(port, cookie_sets):
@@ -346,12 +439,7 @@ def after_restart(port, cookie_sets):
 
 
 def verify_schema(postgres, worker, environment):
-    def sql(statement):
-        return run([
-            native_path(postgres.binary, "psql"), "-XAtqw", "-v", "ON_ERROR_STOP=1",
-            "-h", "127.0.0.1", "-p", str(postgres.port), "-U", "nexus_test", "-d", "nexus",
-        ], input=statement.encode(), env=dict(environment, PGPASSWORD=postgres.password)).strip()
-
+    sql = postgres.sql
     with ThreadPoolExecutor(max_workers=4) as threads:
         starts = [threads.submit(run, [worker, "schema"], env=environment) for _ in range(4)]
         for start in starts:
@@ -365,6 +453,10 @@ def verify_schema(postgres, worker, environment):
     assert failed.returncode != 0 and postgres.password.encode() not in failed.stderr
     assert sql("SELECT max_owner_files FROM ops.storage_limits") == b"37"
     sql("ALTER TABLE market.versions RENAME COLUMN former TO scan_retry_at")
+    sql("ALTER TABLE market.versions RENAME COLUMN delivery TO former_delivery")
+    failed = subprocess.run([worker, "schema"], env=environment, capture_output=True, timeout=30)
+    assert failed.returncode != 0 and not sql("SELECT attname FROM pg_attribute WHERE attrelid='market.versions'::regclass AND attname='delivery'")
+    sql("ALTER TABLE market.versions RENAME COLUMN former_delivery TO delivery")
     sql("UPDATE ops.storage_limits SET max_owner_files = 128")
     print("PASS concurrent schema initialization, preserved quota and incomplete schema refusal", flush=True)
 
@@ -417,6 +509,7 @@ def main():
             print("PASS session revocation, concurrent quota, actual storage retry and publication queue", flush=True)
             with site(port, environment, base / "app.log"):
                 cookies = first_run(port, mailbox)
+                verify_pages(postgres, port, cookies)
             postgres.stop()
             postgres.start()
             with site(port, environment, base / "restarted.log"):

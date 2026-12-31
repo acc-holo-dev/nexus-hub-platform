@@ -51,15 +51,19 @@ pub struct SessionForm {
     csrf: String,
 }
 
-pub async fn register_form(headers: HeaderMap) -> Result<Response, AppError> {
-    anonymous_page(&headers, view::Auth::register())
+pub async fn register_form(
+    State(app): State<App>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    anonymous_page(&app, &headers, view::Auth::register()).await
 }
 
-pub async fn login_form(headers: HeaderMap) -> Result<Response, AppError> {
-    anonymous_page(&headers, view::Auth::login())
+pub async fn login_form(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+    anonymous_page(&app, &headers, view::Auth::login()).await
 }
 
 pub async fn verification_form(
+    State(app): State<App>,
     headers: HeaderMap,
     Query(query): Query<VerificationQuery>,
 ) -> Result<Response, AppError> {
@@ -68,7 +72,7 @@ pub async fn verification_form(
         .as_deref()
         .and_then(Token::parse)
         .map(|token| token.encoded());
-    anonymous_page(&headers, view::Auth::verify(token))
+    anonymous_page(&app, &headers, view::Auth::verify(token)).await
 }
 
 pub async fn register(
@@ -151,7 +155,12 @@ pub async fn revoke(
     Ok(response)
 }
 
-fn anonymous_page(headers: &HeaderMap, mut page: view::Auth) -> Result<Response, AppError> {
+async fn anonymous_page(
+    app: &App,
+    headers: &HeaderMap,
+    mut page: view::Auth,
+) -> Result<Response, AppError> {
+    page.shell = super::shell(app, headers, page.step).await?;
     let previous = cookie(headers, FORM_COOKIE);
     let issue_cookie = previous.is_none();
     let token = match previous {

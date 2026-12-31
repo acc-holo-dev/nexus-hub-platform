@@ -2,11 +2,13 @@
 {% block title %}Каталог MTA · NEXUS HUB{% endblock %}
 {% block content %}
   <h1>Каталог MTA</h1>
-  {% if resources.is_empty() %}<p>Опубликованных ресурсов пока нет.</p>{% endif %}
-  {% for resource in resources %}
+  {% if resources.items.is_empty() %}<p>Опубликованных ресурсов пока нет.</p>{% endif %}
+  {% for resource in resources.items %}
   <article class="resource-version">
     <h2><a href="/resources/{{ resource.id }}">{{ resource.title }}</a></h2>
     <p class="bio">{{ resource.description }}</p>
   </article>
   {% endfor %}
+  {% let list = resources %}
+  {% include "partials/pagination.html" %}
 {% endblock %}

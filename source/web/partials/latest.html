@@ -1,0 +1,11 @@
+<section aria-labelledby="latest">
+  <div class="row"><h2 id="latest">Новые публикации</h2><a href="/market">Весь каталог</a></div>
+  {% for resource in latest %}
+    <article class="resource-version">
+      <h3><a href="/resources/{{ resource.id }}">{{ resource.title }}</a></h3>
+      <p class="bio">{{ resource.description }}</p>
+    </article>
+  {% else %}
+    <p class="empty">В каталоге пока нет опубликованных ресурсов.</p>
+  {% endfor %}
+</section>
