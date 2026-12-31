@@ -36,6 +36,7 @@
 | P07 | POST /author/resources | resource.edit · Защита CSRF для браузера, проверка области объекта и инварианта состояния | source/server/http/catalog.rs | source/web/pages/marketplace/resource.html | source/tests/scenarios/publish.rs |
 | P07 | POST /author/resources/{id}/transfer | resource.transfer.step_up · Аудит и явное согласие сторон | source/server/http/catalog.rs | source/web/pages/marketplace/resource.html | source/tests/scenarios/publish.rs |
 | P08 | GET /resources/{id}/download | file.read · Гость только для опубликованной бесплатной версии | source/server/http/download.rs | source/web/pages/marketplace/download.html | source/tests/scenarios/publish.rs |
+| P08 | HEAD /resources/{id}/download | file.read · Гость только для опубликованной бесплатной версии | source/server/http/download.rs | source/web/pages/marketplace/download.html | source/tests/scenarios/publish.rs |
 | P08 | GET /files/{id} | file.read · ACL родительского объекта; гостю доступно только опубликованное и бесплатное | source/server/http/download.rs | source/web/pages/marketplace/download.html | source/tests/scenarios/publish.rs |
 | P08 | HEAD /files/{id} | file.read · Та же политика выдачи, включая метаданные | source/server/http/download.rs | source/web/pages/marketplace/download.html | source/tests/scenarios/publish.rs |
 | P09 | GET /cabinet/orders/{id} | order.participant · Текущая сессия; проверить участие и доступ к каждому объекту | source/server/http/checkout.rs | source/web/pages/marketplace/order.html | source/tests/scenarios/order.rs |

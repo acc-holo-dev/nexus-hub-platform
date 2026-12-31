@@ -5,13 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}NEXUS HUB{% endblock %}</title>
   <link rel="stylesheet" href="/assets/main.css">
+  <script src="/assets/shell.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#content">Перейти к содержимому</a>
   <header>
-    <a class="brand" href="/">NEXUS HUB</a>
-    <nav aria-label="Разделы сайта"><a href="/market">Каталог</a><a href="/register">Регистрация</a><a href="/login">Вход</a><a href="/cabinet">Кабинет</a></nav>
+    <button id="menu" class="icon" aria-expanded="true" aria-controls="sections" aria-label="Меню разделов" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+    </button>
+    <a class="brand" href="/">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 28V4h6l16 16V4h6v24h-6L8 12v16z"/></svg>
+      NEXUS HUB
+    </a>
+    <button id="theme" class="icon" aria-label="Тёмная тема" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path class="half" d="M12 3a9 9 0 0 0 0 18Z"/></svg>
+    </button>
+    {% if let Some(name) = shell.username %}
+      <a class="account" href="/cabinet">@{{ name }}</a>
+    {% else if shell.section != "" %}
+      <a class="account" href="/login">Вход</a>
+    {% endif %}
   </header>
-  <main id="content">{% block content %}{% endblock %}</main>
+  <div class="frame">
+    {% include "partials/sections.html" %}
+    <main id="content" tabindex="-1">{% block content %}{% endblock %}</main>
+  </div>
 </body>
 </html>

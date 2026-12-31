@@ -206,6 +206,30 @@ BEGIN
         REVOKE EXECUTE ON FUNCTION market.prune_antivirus_history() FROM PUBLIC;
     END IF;
 
+    -- Все версии до появления режима выдачи были бесплатными. Новые записи обязаны выбрать режим явно.
+    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'market.versions'::regclass
+                   AND attname = 'delivery' AND NOT attisdropped) THEN
+        IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'market.versions'::regclass
+                   AND (attisdropped OR attnum > 10)) THEN
+            RAISE EXCEPTION 'missing delivery mode' USING ERRCODE = 'NH002';
+        END IF;
+        ALTER TABLE market.versions ADD COLUMN delivery text NOT NULL DEFAULT 'free'
+            CONSTRAINT versions_delivery CHECK (delivery IN ('free','entitled'));
+        ALTER TABLE market.versions ALTER COLUMN delivery DROP DEFAULT;
+        -- Предыдущая сборка знает только state. До приёмки прав нельзя открыть ей платный ZIP.
+        ALTER TABLE market.versions ADD CONSTRAINT publication_free_only
+            CHECK (state <> 'published' OR delivery = 'free');
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'market.versions'::regclass
+                   AND attname = 'delivery' AND atttypid = 'text'::regtype
+                   AND attnotnull AND NOT atthasdef AND NOT attisdropped)
+       OR NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'market.versions'::regclass
+                      AND conname = 'versions_delivery' AND convalidated)
+       OR NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid = 'market.versions'::regclass
+                      AND conname = 'publication_free_only' AND convalidated) THEN
+        RAISE EXCEPTION 'incompatible market.versions.delivery' USING ERRCODE = 'NH002';
+    END IF;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

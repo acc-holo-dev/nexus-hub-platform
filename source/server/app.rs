@@ -1,7 +1,7 @@
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderValue, Method, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -36,6 +36,7 @@ pub fn router(app: App, authority: String) -> Router {
         .route("/", get(home))
         .route("/health/ready", get(ready))
         .route("/assets/main.css", get(css))
+        .route("/assets/shell.js", get(script))
         .route(
             "/register",
             get(accounts::register_form).post(accounts::register),
@@ -118,8 +119,17 @@ async fn web_boundary(State(boundary): State<Boundary>, request: Request, next: 
     response
 }
 
-async fn home() -> Response {
-    view::render(StatusCode::OK, view::Home)
+async fn home(State(app): State<App>, headers: HeaderMap) -> Result<Response, view::AppError> {
+    let shell = crate::http::shell(&app, &headers, "home").await?;
+    let latest = app.resources.latest_free().await?;
+    Ok(view::render(StatusCode::OK, view::Home { shell, latest }))
+}
+
+async fn script() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../web/scripts/shell.js"),
+    )
 }
 
 async fn ready(State(app): State<App>) -> StatusCode {

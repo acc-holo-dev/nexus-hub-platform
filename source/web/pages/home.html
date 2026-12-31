@@ -1,6 +1,15 @@
 {% extends "layouts/base.html" %}
+{% block title %}Обзор · NEXUS HUB{% endblock %}
 {% block content %}
-  <h1>NEXUS HUB</h1>
-  <p>Площадка для игроков, авторов и команд Multi Theft Auto.</p>
-  <p><a class="button" href="/register">Создать аккаунт</a></p>
+  <div class="intro">
+    <p class="eyebrow">Multi Theft Auto</p>
+    <h1>Ресурсы MTA</h1>
+    <p class="muted">Скачивайте бесплатные ресурсы или публикуйте свои работы.</p>
+    {% if shell.username.is_some() %}
+      <a class="button" href="/author/resources">Мои ресурсы</a>
+    {% else %}
+      <a class="button" href="/register">Создать аккаунт</a>
+    {% endif %}
+  </div>
+  {% include "partials/latest.html" %}
 {% endblock %}

@@ -1,0 +1,17 @@
+<nav id="sections" aria-label="Разделы сайта">
+  <span>Площадка</span>
+  <a href="/" {% if shell.section == "home" %}aria-current="page"{% endif %}>Обзор</a>
+  <a href="/market" {% if shell.section == "market" %}aria-current="page"{% endif %}>Каталог MTA</a>
+  {% if let Some(name) = shell.username %}
+    <span>Мой аккаунт</span>
+    <a href="/cabinet" {% if shell.section == "cabinet" %}aria-current="page"{% endif %}>Кабинет</a>
+    <a href="/profile/{{ name }}" {% if shell.section == "own-profile" %}aria-current="page"{% endif %}>Мой профиль</a>
+    <a href="/author/resources" {% if shell.section == "workshop" %}aria-current="page"{% endif %}>Мои ресурсы</a>
+    {% if shell.moderator %}
+      <span>Управление</span>
+      <a href="/admin/moderation" {% if shell.section == "moderation" %}aria-current="page"{% endif %}>Модерация</a>
+    {% endif %}
+  {% else if shell.section != "" %}
+    <a href="/register" {% if shell.section == "register" %}aria-current="page"{% endif %}>Регистрация</a>
+  {% endif %}
+</nav>

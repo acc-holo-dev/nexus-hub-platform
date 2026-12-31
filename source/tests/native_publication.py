@@ -159,6 +159,7 @@ def hidden(guest, public, version):
     assert TITLE not in guest.get("/market")
     guest.get(public, 404)
     guest.get(public + "/download", 404)
+    http_bytes(guest, "HEAD", public + "/download", 404)
     http_bytes(guest, "HEAD", f"/files/{version}", 404)
     guest.get(f"/files/{version}", 404)
 
@@ -210,7 +211,7 @@ def slow_uploads_release_slots(author, draft, objects):
     print("PASS stalled uploads time out, release transfer slots and leave no files", flush=True)
 
 
-def publish(port, mailbox, environment):
+def publish(port, mailbox, environment, postgres):
     author, moderator, guest = (Client(port) for _ in range(3))
     register(author, "alice", mailbox)
     register(moderator, "bob", mailbox)
@@ -351,6 +352,7 @@ def publish(port, mailbox, environment):
     output = run(audit, cwd=ROOT, env=environment)
     assert b"missing=0 orphan=0 size_mismatch=0 unexpected=0" in output
     assert b"hash_mismatch=0" in output
+    run(audit + ["--strict"], cwd=ROOT, env=environment)
     stage = objects.parent / "isolated-objects"
     assert stage.is_dir()
 
@@ -372,6 +374,8 @@ def publish(port, mailbox, environment):
     try:
         output = run(audit, cwd=ROOT, env=environment)
         assert b"missing=1 orphan=1 size_mismatch=0 unexpected=1" in output
+        strict = subprocess.run(audit + ["--strict"], cwd=ROOT, env=environment, capture_output=True, timeout=60)
+        assert strict.returncode != 0 and b"missing=1 orphan=1" in strict.stdout
         assert f"missing {version}".encode() in output
         assert f"orphan {orphan_id}".encode() in output
         assert backup.read_bytes() == payload and orphan.read_bytes() == b"orphan data"
@@ -448,6 +452,28 @@ def publish(port, mailbox, environment):
     stored.write_bytes(payload)
     assert moderator.post(f"/admin/moderation/{version}/decision", decision) == "/admin/moderation"
     assert TITLE in guest.get("/market")
+    assert TITLE in guest.get("/")
+    http_bytes(guest, "HEAD", public + "/download", 200)
+    # Сначала доказываем запрет даже для старой сборки. Затем на одноразовой БД
+    # моделируем будущий этап с публикацией по праву и проверяем сами HTTP-фильтры.
+    postgres.sql(f"""
+        DO $$ BEGIN
+          UPDATE market.versions SET delivery='entitled' WHERE id='{version}';
+          RAISE EXCEPTION 'missing publication guard';
+        EXCEPTION WHEN check_violation THEN NULL;
+        END $$;
+        ALTER TABLE market.versions DROP CONSTRAINT publication_free_only;
+        UPDATE market.versions SET delivery='entitled' WHERE id='{version}';
+    """)
+    for client in (guest, author, moderator):
+        hidden(client, public, version)
+        assert TITLE not in client.get("/")
+    postgres.sql(f"""
+        UPDATE market.versions SET delivery='free' WHERE id='{version}';
+        ALTER TABLE market.versions ADD CONSTRAINT publication_free_only
+          CHECK (state <> 'published' OR delivery = 'free');
+    """)
+    print("PASS non-free version hidden from both download routes, home, catalog and card", flush=True)
     card = guest.get(public)
     assert TITLE in card and "антивирусная проверка не выполняется" in card
     if WINDOWS:
@@ -501,7 +527,7 @@ def main():
             with site(free_port(), staging, base / "staging.log"):
                 pass
             with site(port, environment, base / "application.log"):
-                public, draft, version, cookies = publish(port, mailbox, environment)
+                public, draft, version, cookies = publish(port, mailbox, environment, postgres)
             # Проверяем разбор ложного срабатывания без удаления журнала.
             cargo = "cargo.exe" if WINDOWS else "cargo"
             review_environment = dict(environment, NEXUS_TEST_DATABASE_URL=postgres.dsn,

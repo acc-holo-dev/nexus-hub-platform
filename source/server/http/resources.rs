@@ -3,10 +3,11 @@ use std::time::Duration;
 use axum::{
     Form,
     body::Bytes,
-    extract::{Multipart, Path, State, multipart::MultipartError},
+    extract::{Multipart, Path, Query, State, multipart::MultipartError},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
+use nexus_foundation::Pagination;
 use nexus_market::resources::Review;
 use serde::Deserialize;
 use tokio::sync::OwnedSemaphorePermit;
@@ -44,15 +45,19 @@ pub struct Revoke {
     reason: String,
 }
 
-pub async fn workshop(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+pub async fn workshop(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
     let (token, principal) = authenticate(&app, &headers).await?;
     let owner = principal.account_id();
     Ok(view::render(
         StatusCode::OK,
         Workshop {
             csrf: token.csrf(),
-            resources: app.resources.owned(owner).await?,
-            moderator: app.resources.can_moderate(owner).await?,
+            resources: app.resources.owned(owner, page).await?,
+            shell: super::member_shell(&app, &principal, "workshop").await?,
         },
     ))
 }
@@ -79,6 +84,7 @@ pub async fn create(
 }
 
 pub async fn draft(
+    Query(page): Query<Pagination>,
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
@@ -86,10 +92,11 @@ pub async fn draft(
     let (token, principal) = authenticate(&app, &headers).await?;
     let owner = principal.account_id();
     let resource = app.resources.draft(owner, id).await?;
-    let versions = app.resources.versions(owner, id).await?;
+    let versions = app.resources.versions(owner, id, page).await?;
     Ok(view::render(
         StatusCode::OK,
         Draft {
+            shell: super::member_shell(&app, &principal, "workshop").await?,
             resource,
             versions,
             csrf: token.csrf(),
@@ -205,12 +212,20 @@ pub async fn upload(
         .map_err(|_| AppError::Store)?
 }
 
-pub async fn queue(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+pub async fn queue(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
     let (token, principal) = authenticate(&app, &headers).await?;
-    let resources = app.resources.review_queue(principal.account_id()).await?;
+    let resources = app
+        .resources
+        .review_queue(principal.account_id(), page)
+        .await?;
     Ok(view::render(
         StatusCode::OK,
         Queue {
+            shell: super::member_shell(&app, &principal, "moderation").await?,
             resources,
             csrf: token.csrf(),
         },
@@ -280,19 +295,29 @@ pub async fn revoke(
     Ok(Redirect::to(&format!("/author/resources/{resource}")))
 }
 
-pub async fn catalog(State(app): State<App>) -> Result<Response, AppError> {
+pub async fn catalog(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
     Ok(view::render(
         StatusCode::OK,
         Catalog {
-            resources: app.resources.catalog().await?,
+            shell: super::shell(&app, &headers, "market").await?,
+            resources: app.resources.catalog(page).await?,
         },
     ))
 }
 
-pub async fn published(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Response, AppError> {
+pub async fn published(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
     Ok(view::render(
         StatusCode::OK,
         Published {
+            shell: super::shell(&app, &headers, "market").await?,
             resource: app.resources.published(id).await?,
         },
     ))

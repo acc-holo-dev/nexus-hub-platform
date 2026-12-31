@@ -6,6 +6,7 @@ pub struct PrivateProfile {
     pub display_name: String,
     pub bio: String,
     pub show_bio: bool,
+    pub version: i64,
 }
 
 pub struct PublicProfile {
@@ -19,8 +20,11 @@ impl Identity {
         &self,
         principal: &Principal,
     ) -> Result<PrivateProfile, IdentityError> {
-        let (username, email, display_name, bio, show_bio) = sqlx::query_as(
-            "SELECT u.key, a.email_delivery, p.display_name, p.bio_document #>> '{}', p.show_bio              FROM people.profiles p JOIN people.accounts a ON a.id = p.account_id              JOIN people.usernames u ON u.account_id = a.id              WHERE p.account_id = $1 AND u.kind = 'current'",
+        let (username, email, display_name, bio, show_bio, version) = sqlx::query_as(
+            "SELECT u.key, a.email_delivery, p.display_name, p.bio_document #>> '{}', p.show_bio, p.version
+             FROM people.profiles p JOIN people.accounts a ON a.id = p.account_id
+             JOIN people.usernames u ON u.account_id = a.id
+             WHERE p.account_id = $1 AND u.kind = 'current'",
         )
         .bind(principal.account_id)
         .fetch_one(&self.pool)
@@ -31,6 +35,7 @@ impl Identity {
             display_name,
             bio,
             show_bio,
+            version,
         })
     }
 
@@ -43,7 +48,10 @@ impl Identity {
             return Ok(None);
         }
         let profile: Option<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT u.key, p.display_name, CASE WHEN p.show_bio THEN p.bio_document #>> '{}' END              FROM people.profiles p JOIN people.accounts a ON a.id = p.account_id              JOIN people.usernames u ON u.account_id = a.id              WHERE u.key = $1 AND u.kind = 'current' AND a.status = 'active'",
+            "SELECT u.key, p.display_name, CASE WHEN p.show_bio THEN p.bio_document #>> '{}' END
+             FROM people.profiles p JOIN people.accounts a ON a.id = p.account_id
+             JOIN people.usernames u ON u.account_id = a.id
+             WHERE u.key = $1 AND u.kind = 'current' AND a.status = 'active'",
         )
         .bind(username)
         .fetch_optional(&self.pool)
@@ -61,7 +69,8 @@ impl Identity {
         display_name: &str,
         bio: &str,
         show_bio: bool,
-    ) -> Result<(), IdentityError> {
+        version: i64,
+    ) -> Result<bool, IdentityError> {
         let display_name = display_name.trim();
         if !(1..=60).contains(&display_name.chars().count())
             || display_name.chars().any(char::is_control)
@@ -77,16 +86,18 @@ impl Identity {
         }
         let mut transaction = self.pool.begin().await?;
         lock_current_session(&mut transaction, principal).await?;
-        sqlx::query(
-            "UPDATE people.profiles SET display_name = $2, bio_document = to_jsonb($3::text),              show_bio = $4, version = version + 1, updated_at = now() WHERE account_id = $1",
+        let result = sqlx::query(
+            "UPDATE people.profiles SET display_name = $2, bio_document = to_jsonb($3::text),
+             show_bio = $4, version = version + 1, updated_at = now() WHERE account_id = $1 AND version = $5",
         )
         .bind(principal.account_id)
         .bind(display_name)
         .bind(bio)
         .bind(show_bio)
+        .bind(version)
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(result.rows_affected() == 1)
     }
 }
