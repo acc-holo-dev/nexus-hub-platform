@@ -2,6 +2,7 @@
 {% block title %}Каталог MTA · NEXUS HUB{% endblock %}
 {% block content %}
   <h1>Каталог MTA</h1>
+  {% if mock %}<p><a href="/market/mock">Тестовые покупки · Mock</a></p>{% endif %}
   {% if resources.items.is_empty() %}<p>Опубликованных ресурсов пока нет.</p>{% endif %}
   {% for resource in resources.items %}
   <article class="resource-version">

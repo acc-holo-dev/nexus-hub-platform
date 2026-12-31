@@ -45,19 +45,20 @@ impl Resources {
         }
         let (at, id, limit) = page.bounds();
         let rows = sqlx::query_as(
-            "SELECT v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
+            "SELECT v.delivery='entitled', v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
              FROM market.versions v JOIN market.products p ON p.id = v.product_id
              JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'
-             WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery = 'free'
+             WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery IN ('free','entitled')
                AND ($2::bigint IS NULL OR (v.created_at, v.id) >
                     (TIMESTAMPTZ 'epoch' + $2::bigint * interval '1 microsecond', $3::uuid))
              ORDER BY v.created_at ASC, v.id ASC LIMIT $4",
         ).bind(actor).bind(at).bind(id).bind(limit).fetch_all(&self.0).await?;
         Ok(Page::from_rows(
             rows,
-            |(version_id, title, description, author, remaining, oldest_seconds, at)| {
+            |(paid, version_id, title, description, author, remaining, oldest_seconds, at)| {
                 (
                     ReviewItem {
+                        paid,
                         version_id,
                         title,
                         description,
@@ -78,7 +79,7 @@ impl Resources {
         }
         sqlx::query_as(
             "SELECT v.id, v.size_bytes, v.sha256 FROM market.versions v JOIN market.products p ON p.id = v.product_id
-             WHERE v.id = $1 AND v.state = 'pending_review' AND v.delivery = 'free' AND p.owner_id <> $2
+             WHERE v.id = $1 AND v.state = 'pending_review' AND v.delivery IN ('free','entitled') AND p.owner_id <> $2
              AND EXISTS (SELECT 1 FROM ops.publication_moderators WHERE account_id = $2)",
         ).bind(version).bind(actor).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
     }
@@ -90,7 +91,7 @@ impl Resources {
         let (id, size_bytes, sha256, owner, state): (Uuid, i64, Vec<u8>, Uuid, String) =
             sqlx::query_as(
                 "SELECT v.id, v.size_bytes, v.sha256, p.owner_id, v.state FROM market.versions v \
-                 JOIN market.products p ON p.id = v.product_id WHERE v.id = $1 AND v.delivery = 'free'",
+                 JOIN market.products p ON p.id = v.product_id WHERE v.id = $1 AND v.delivery IN ('free','entitled')",
             )
             .bind(version)
             .fetch_optional(&self.0)
@@ -137,25 +138,29 @@ impl Resources {
         }
 
         match decision {
-            Review::Approve => {
-                let free: bool = sqlx::query_scalar(
-                    "SELECT delivery = 'free' FROM market.versions WHERE id = $1",
-                )
-                .bind(version)
-                .fetch_one(&mut **tx)
-                .await?;
+            Review::Approve | Review::Offer => {
+                let free: bool =
+                    sqlx::query_scalar("SELECT delivery = $2 FROM market.versions WHERE id = $1")
+                        .bind(version)
+                        .bind(if matches!(decision, Review::Offer) {
+                            "entitled"
+                        } else {
+                            "free"
+                        })
+                        .fetch_one(&mut **tx)
+                        .await?;
                 if !free {
                     return Err(Error::Conflict);
                 }
 
                 let prior: Option<Uuid> = sqlx::query_scalar(
                     "UPDATE market.versions SET state = 'revoked', reason = 'Заменена новой версией.'
-             WHERE product_id = $1 AND state = 'published' RETURNING id",
+             WHERE product_id = $1 AND state IN ('published','offered') RETURNING id",
                 ).bind(product).fetch_optional(&mut **tx).await?;
                 if let Some(prior) = prior {
                     event(tx, prior, actor, "replaced", "Заменена новой версией.").await?;
                 }
-                sqlx::query("UPDATE market.versions SET state = 'published', reason = '', published_at = now() WHERE id = $1")
+                sqlx::query("UPDATE market.versions SET state = CASE delivery WHEN 'free' THEN 'published' ELSE 'offered' END, reason = '', published_at = now() WHERE id = $1")
                     .bind(version).execute(&mut **tx).await?;
                 event(tx, version, actor, "approved", note).await?;
             }
@@ -186,7 +191,10 @@ impl Resources {
         if owner != actor {
             return Err(Error::NotFound);
         }
-        if lock_version(tx, version).await? != "published" {
+        if !matches!(
+            lock_version(tx, version).await?.as_str(),
+            "published" | "offered"
+        ) {
             return Err(Error::Conflict);
         }
         sqlx::query("UPDATE market.versions SET state = 'revoked', reason = $2 WHERE id = $1")

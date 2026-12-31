@@ -226,10 +226,21 @@ impl Resources {
         resource: Uuid,
         archive: &Archive,
     ) -> Result<(), Error> {
+        self.enqueue_version(transaction, owner, resource, archive, false)
+            .await
+    }
+    pub async fn enqueue_version(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        owner: Uuid,
+        resource: Uuid,
+        archive: &Archive,
+        paid: bool,
+    ) -> Result<(), Error> {
         let result = sqlx::query(
             "INSERT INTO market.versions (id, product_id, size_bytes, sha256, delivery)
-             SELECT $1, p.id, $4, $5, 'free' FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
-        ).bind(archive.id).bind(resource).bind(owner).bind(archive.size_bytes).bind(&archive.sha256)
+             SELECT $1, p.id, $4, $5, $6 FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
+        ).bind(archive.id).bind(resource).bind(owner).bind(archive.size_bytes).bind(&archive.sha256).bind(if paid {"entitled"} else {"free"})
             .execute(&mut **transaction).await;
         match result {
             Ok(row) if row.rows_affected() == 1 => Ok(()),
@@ -370,7 +381,7 @@ impl Resources {
                  WHERE version_id=v.id AND source='catalog'
                  ORDER BY checked_at DESC LIMIT 1
              ) last_scan ON true
-             WHERE state='published' AND (checked_at IS NULL OR checked_at <= now() -
+             WHERE state IN ('published','offered') AND (checked_at IS NULL OR checked_at <= now() -
                  CASE WHEN verdict='error' THEN interval '5 minutes' ELSE interval '24 hours' END)
              ORDER BY checked_at NULLS FIRST, id LIMIT 1",
         )

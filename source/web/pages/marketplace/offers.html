@@ -1,0 +1,21 @@
+{% extends "layouts/base.html" %}
+{% block title %}Тестовые покупки · NEXUS HUB{% endblock %}
+{% block content %}
+  <h1>Тестовые покупки MTA</h1>
+  <p>Mock · без списания денег. Скачивание закрыто.</p>
+  {% if items.is_empty() %}<p>Доступных предложений пока нет.</p>{% endif %}
+  {% for (offer,key) in items %}
+  <article class="resource-version">
+    <h2>{{ offer.title }}</h2>
+    <p class="bio">Версия {{ offer.id }} · комиссия площадки {{ bps / 10 }} руб. {{ bps % 10 * 10 }} коп. входит в цену.</p>
+    <form method="post" action="/checkout">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="client_key" value="{{ key }}">
+      <input type="hidden" name="version" value="{{ offer.id }}">
+      <input type="hidden" name="bps" value="{{ bps }}">
+      <label><input type="checkbox" name="accept" value="{{ license }}" required> Принимаю условия · {{ license }}</label>
+      <button>Купить через Mock за 1 000 ₽</button>
+    </form>
+  </article>
+  {% endfor %}
+{% endblock %}

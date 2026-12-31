@@ -101,13 +101,13 @@ def rescan(environment, public, version, payload):
     print("PASS ClamAV protocol fixture, rescan, detection, errors, database age and recovery", flush=True)
 
 
-def zip_fixture(valid):
+def zip_fixture(valid, seed=6):
     target = BytesIO()
     with ZipFile(target, "w", compression=ZIP_DEFLATED) as archive:
         if valid:
             archive.writestr("meta.xml", '<meta><script src="client.lua" type="client" /></meta>')
         # Объём выше обычного лимита HTML-формы проверяет отдельный лимит ZIP.
-        archive.writestr("client.lua", "-- " + random.Random(6).randbytes(18000).hex() + "\n")
+        archive.writestr("client.lua", "-- " + random.Random(seed).randbytes(18000).hex() + "\n")
     return target.getvalue()
 
 
@@ -127,7 +127,7 @@ def http_bytes(client, method, path, status, data=None, headers=None):
         connection.close()
 
 
-def upload(client, draft, archive, expected=303):
+def upload(client, draft, archive, expected=303, paid=False):
     boundary = secrets.token_hex(18)
     body = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n'
@@ -136,7 +136,7 @@ def upload(client, draft, archive, expected=303):
         'Content-Type: application/zip\r\n\r\n'
     ).encode() + archive + f"\r\n--{boundary}--\r\n".encode()
     headers, _ = http_bytes(
-        client, "POST", draft + "/versions", expected, body,
+        client, "POST", draft + ("/mock-versions" if paid else "/versions"), expected, body,
         {"Content-Type": f"multipart/form-data; boundary={boundary}", "Origin": f"http://127.0.0.1:{client.port}"},
     )
     if expected != 303:
@@ -457,6 +457,7 @@ def publish(port, mailbox, environment, postgres):
     # Сначала доказываем запрет даже для старой сборки. Затем на одноразовой БД
     # моделируем будущий этап с публикацией по праву и проверяем сами HTTP-фильтры.
     postgres.sql(f"""
+        ALTER TABLE market.versions DISABLE TRIGGER keep_delivery;
         DO $$ BEGIN
           UPDATE market.versions SET delivery='entitled' WHERE id='{version}';
           RAISE EXCEPTION 'missing publication guard';
@@ -469,7 +470,15 @@ def publish(port, mailbox, environment, postgres):
         hidden(client, public, version)
         assert TITLE not in client.get("/")
     postgres.sql(f"""
+        ALTER TABLE market.versions DROP CONSTRAINT versions_delivery;
+        UPDATE market.versions SET delivery='unknown' WHERE id='{version}';
+    """)
+    hidden(guest, public, version)
+    postgres.sql(f"""
         UPDATE market.versions SET delivery='free' WHERE id='{version}';
+        ALTER TABLE market.versions ADD CONSTRAINT versions_delivery
+          CHECK (delivery IN ('free','entitled'));
+        ALTER TABLE market.versions ENABLE TRIGGER keep_delivery;
         ALTER TABLE market.versions ADD CONSTRAINT publication_free_only
           CHECK (state <> 'published' OR delivery = 'free');
     """)
@@ -547,3 +556,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    subprocess.run([sys.executable, str(Path(__file__).with_name("native_checkout.py")), sys.argv[1]], check=True)

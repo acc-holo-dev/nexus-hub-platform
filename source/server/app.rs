@@ -19,6 +19,7 @@ use crate::{
 
 #[derive(Clone)]
 pub struct App {
+    pub mock: Option<crate::payments::Mock>,
     pub people: Identity,
     pub pool: PgPool,
     pub mailbox: Mailbox,
@@ -32,7 +33,20 @@ pub fn router(app: App, authority: String) -> Router {
         authority,
         origin: app.origin.clone(),
     };
-    Router::new()
+    let router = Router::new();
+    let router = if app.mock.is_some() {
+        router
+            .route(
+                "/author/resources/{id}/mock-versions",
+                post(resources::upload).layer(DefaultBodyLimit::max(MAX_ARCHIVE + 64 * 1024)),
+            )
+            .route("/market/mock", get(crate::http::checkout::offers))
+            .route("/checkout", post(crate::http::checkout::buy))
+            .route("/cabinet/orders/{id}", get(crate::http::checkout::order))
+    } else {
+        router
+    };
+    router
         .route("/", get(home))
         .route("/health/ready", get(ready))
         .route("/assets/main.css", get(css))

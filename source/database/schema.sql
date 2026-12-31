@@ -395,6 +395,64 @@ BEGIN
         RAISE EXCEPTION 'incomplete mock ledger' USING ERRCODE = 'NH002';
     END IF;
 
+    -- Старые серверы видят только published. Платная версия туда не переходит.
+    IF to_regnamespace('mock') IS NULL AND to_regclass('market.orders') IS NULL
+       AND to_regclass('market.one_live_version') IS NULL THEN
+        ALTER TABLE market.versions DROP CONSTRAINT versions_state_check;
+        ALTER TABLE market.versions ADD CONSTRAINT versions_state_check
+            CHECK (state IN ('quarantine','pending_review','rejected','published','revoked','offered')),
+            ADD CONSTRAINT offer_entitled CHECK (state <> 'offered' OR
+                (delivery = 'entitled' AND published_at IS NOT NULL));
+        CREATE UNIQUE INDEX one_live_version ON market.versions(product_id)
+            WHERE state IN ('published','offered');
+        CREATE TABLE market.orders (
+            id uuid PRIMARY KEY,
+            buyer uuid NOT NULL REFERENCES people.accounts(id),
+            seller uuid NOT NULL REFERENCES people.accounts(id) CHECK (seller <> buyer),
+            client_key uuid NOT NULL,
+            version_id uuid NOT NULL REFERENCES market.versions(id),
+            sha256 bytea NOT NULL CHECK (octet_length(sha256)=32),
+            title text NOT NULL,
+            license text NOT NULL,
+            amount bigint NOT NULL CHECK (amount=100000),
+            currency text NOT NULL CHECK (currency='RUB'),
+            bps integer NOT NULL CHECK (bps BETWEEN 1 AND 9999),
+            fee bigint NOT NULL CHECK (fee=bps*10),
+            accepted_at timestamptz NOT NULL DEFAULT now(),
+            UNIQUE(buyer,client_key)
+        );
+        -- Реестр имитирует отдельную систему. Нет FK или каскада от заказа.
+        CREATE SCHEMA mock;
+        CREATE TABLE mock.receipts (
+            order_key uuid PRIMARY KEY,
+            id uuid NOT NULL UNIQUE,
+            amount bigint NOT NULL CHECK (amount>0),
+            currency text NOT NULL CHECK (currency='RUB'),
+            confirmed boolean NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE FUNCTION market.reject_change() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'immutable checkout data' USING ERRCODE = 'NH102';
+        END $$;
+        CREATE TRIGGER keep_orders BEFORE UPDATE OR DELETE OR TRUNCATE ON market.orders
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE TRIGGER keep_receipts BEFORE UPDATE OR DELETE OR TRUNCATE ON mock.receipts
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE TRIGGER keep_delivery BEFORE UPDATE OF delivery,sha256 ON market.versions
+            FOR EACH ROW EXECUTE FUNCTION market.reject_change();
+    END IF;
+    PERFORM id,buyer,seller,client_key,version_id,sha256,title,license,amount,currency,bps,fee,accepted_at
+        FROM market.orders LIMIT 0;
+    PERFORM order_key,id,amount,currency,confirmed,created_at FROM mock.receipts LIMIT 0;
+    IF to_regclass('market.one_live_version') IS NULL OR
+       (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
+        ((tgrelid='market.orders'::regclass AND tgname='keep_orders') OR
+         (tgrelid='mock.receipts'::regclass AND tgname='keep_receipts') OR
+         (tgrelid='market.versions'::regclass AND tgname='keep_delivery'))) <> 3 THEN
+        RAISE EXCEPTION 'incomplete checkout' USING ERRCODE = 'NH002';
+    END IF;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

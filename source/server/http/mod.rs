@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod checkout;
 pub mod profile;
 pub mod resources;
 

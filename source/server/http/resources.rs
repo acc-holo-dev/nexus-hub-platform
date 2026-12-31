@@ -96,6 +96,7 @@ pub async fn draft(
     Ok(view::render(
         StatusCode::OK,
         Draft {
+            mock: app.mock.is_some(),
             shell: super::member_shell(&app, &principal, "workshop").await?,
             resource,
             versions,
@@ -108,6 +109,7 @@ pub async fn upload(
     State(app): State<App>,
     headers: HeaderMap,
     Path(resource): Path<Uuid>,
+    uri: axum::http::Uri,
     mut data: Multipart,
 ) -> Result<Redirect, AppError> {
     let (token, principal) = authenticate(&app, &headers).await?;
@@ -188,7 +190,13 @@ pub async fn upload(
                 .map_err(|_| AppError::Archive)?;
             if let Err(error) = app
                 .resources
-                .enqueue(&mut transaction, owner, resource, &archive)
+                .enqueue_version(
+                    &mut transaction,
+                    owner,
+                    resource,
+                    &archive,
+                    uri.path().ends_with("/mock-versions"),
+                )
                 .await
             {
                 // COMMIT ещё не выполнялся. При неуспешном удалении файл учитывается общей квотой.
@@ -240,11 +248,12 @@ pub async fn decide(
 ) -> Result<Redirect, AppError> {
     let principal = authorize(&app, &headers, &form.csrf).await?;
     let decision = match form.decision.as_str() {
+        "offer" if app.mock.is_some() => Review::Offer,
         "approve" => Review::Approve,
         "reject" => Review::Reject,
         _ => return Err(AppError::Invalid("Выберите решение модерации.")),
     };
-    if matches!(decision, Review::Approve) {
+    if matches!(decision, Review::Approve | Review::Offer) {
         let archive = app
             .resources
             .approval_archive(principal.account_id(), id)
@@ -303,6 +312,7 @@ pub async fn catalog(
     Ok(view::render(
         StatusCode::OK,
         Catalog {
+            mock: app.mock.is_some(),
             shell: super::shell(&app, &headers, "market").await?,
             resources: app.resources.catalog(page).await?,
         },
