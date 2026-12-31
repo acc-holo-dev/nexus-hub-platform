@@ -42,6 +42,7 @@ pub struct Version {
 
 #[derive(sqlx::FromRow)]
 pub struct ReviewItem {
+    pub paid: bool,
     pub version_id: Uuid,
     pub title: String,
     pub description: String,
@@ -52,6 +53,7 @@ pub struct ReviewItem {
 
 #[derive(Clone, Copy)]
 pub enum Review {
+    Offer,
     Approve,
     Reject,
 }

@@ -118,6 +118,7 @@ pub struct Workshop {
 #[derive(Template)]
 #[template(path = "pages/workspace/resource.html")]
 pub struct Draft {
+    pub mock: bool,
     pub shell: Shell,
     pub resource: Resource,
     pub versions: Page<Version>,
@@ -135,6 +136,7 @@ pub struct Queue {
 #[derive(Template)]
 #[template(path = "pages/marketplace/catalog.html")]
 pub struct Catalog {
+    pub mock: bool,
     pub shell: Shell,
     pub resources: Page<Resource>,
 }
@@ -160,6 +162,7 @@ pub enum AppError {
     Forbidden,
     TooLarge,
     UploadTimeout,
+    CheckoutConflict,
     PublicationConflict,
     Quota,
     Archive,
@@ -232,6 +235,10 @@ impl IntoResponse for AppError {
             Self::UploadTimeout => (
                 StatusCode::REQUEST_TIMEOUT,
                 "Загрузка заняла больше 60 секунд. Попробуйте ещё раз.",
+            ),
+            Self::CheckoutConflict => (
+                StatusCode::CONFLICT,
+                "Предложение изменилось или ключ уже использован с другими условиями. Откройте каталог заново.",
             ),
             Self::PublicationConflict => (
                 StatusCode::CONFLICT,

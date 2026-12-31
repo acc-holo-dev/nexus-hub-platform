@@ -11,14 +11,22 @@
     <label>ZIP-архив <input name="archive" type="file" accept=".zip,application/zip" required></label>
     <button>Отправить на проверку</button>
   </form>
+  {% if mock %}
+  <form method="post" action="/author/resources/{{ resource.id }}/mock-versions" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Платная версия <input name="archive" type="file" accept=".zip,application/zip" required></label>
+    <button>Предложить за 1 000 ₽ · Mock</button>
+  </form>
+  {% endif %}
   <h2>Версии</h2>
   {% if versions.items.is_empty() %}<p>Черновик. Файл ещё не загружен.</p>{% endif %}
   {% for version in versions.items %}
   <section class="resource-version" id="version-{{ version.id }}" data-state="{{ version.state }}">
     {% if version.state == "quarantine" %}<p>Карантин. Обновите страницу для проверки статуса.</p>{% if version.reason != "" %}<p>{{ version.reason }}</p>{% endif %}
     {% else if version.state == "pending_review" %}<p>Структура ZIP проверена. Ожидается решение модератора.</p>
-    {% else if version.state == "published" %}
-    <p><a href="/resources/{{ resource.id }}">Опубликованная карточка</a></p>
+    {% else if version.state == "published" || version.state == "offered" %}
+    {% if version.state == "offered" %}<p>Предложение Mock · выдача закрыта</p>{% else %}
+    <p><a href="/resources/{{ resource.id }}">Опубликованная карточка</a></p>{% endif %}
     <form method="post" action="/author/versions/{{ version.id }}/revoke">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>Причина отзыва <input name="reason" required maxlength="500"></label>

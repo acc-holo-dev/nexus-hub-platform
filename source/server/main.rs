@@ -4,6 +4,7 @@ mod db;
 mod http;
 mod jobs;
 mod mailbox;
+mod payments;
 mod storage;
 mod view;
 
@@ -47,7 +48,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
-                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)"
+                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)\nNEXUS_PAYMENTS: off (default) or mock with NEXUS_ENV=test"
             );
             return Ok(());
         }
@@ -136,6 +137,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let pool = db::open().await?;
     let people =
         Identity::new(pool.clone()).map_err(|_| "Не удалось инициализировать защиту паролей.")?;
+    let mock = payments::Mock::config(address)?;
     let listener = TcpListener::bind(address)
         .await
         .map_err(|error| format!("Не удалось открыть {address}: {error}"))?;
@@ -162,6 +164,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         listener,
         app::router(
             app::App {
+                mock,
                 people,
                 pool: pool.clone(),
                 mailbox,

@@ -1,0 +1,15 @@
+{% extends "layouts/base.html" %}
+{% block title %}Тестовый заказ · NEXUS HUB{% endblock %}
+{% block content %}
+  <h1>{{ order.title }}</h1>
+  <p class="bio">Заказ {{ order.id }} · версия {{ order.version_id }}</p>
+  <p>{{ order.amount / 100 }} {{ order.currency }} · комиссия {{ order.fee / 100 }} руб. {{ order.fee % 100 }} коп.</p>
+  <p>{{ order.license }}</p>
+  {% if let Some((id,confirmed)) = result %}
+    <p class="bio">Mock · {{ id }} · {% if *confirmed %}платёж подтверждён{% else %}платёж отклонён{% endif %}</p>
+  {% else %}
+    <p>Ответ не получен. <a href="/cabinet/orders/{{ order.id }}">Проверить статус в Mock</a></p>
+  {% endif %}
+  <p>Деньги не списываются. Выдача ZIP закрыта.</p>
+  <a href="/market/mock">К предложениям</a>
+{% endblock %}
