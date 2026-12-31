@@ -503,6 +503,56 @@ BEGIN
         RAISE EXCEPTION 'incomplete notifications' USING ERRCODE = 'NH002';
     END IF;
 
+    IF to_regclass('market.refunds') IS NULL AND to_regclass('mock.refunds') IS NULL
+       AND to_regclass('ops.refund_reviewers') IS NULL THEN
+        CREATE TABLE ops.refund_reviewers(account_id uuid PRIMARY KEY REFERENCES people.accounts(id));
+        CREATE TABLE market.refunds (
+            id uuid PRIMARY KEY,
+            order_id uuid NOT NULL REFERENCES market.settlements(order_id),
+            client_key uuid NOT NULL,
+            amount bigint NOT NULL CHECK(amount BETWEEN 1 AND 100000),
+            reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 500),
+            state text NOT NULL DEFAULT 'disputed' CHECK(state IN
+                ('disputed','bank','unknown','review','rejected','paid')),
+            actor uuid REFERENCES people.accounts(id),
+            decision text,
+            journal_id uuid UNIQUE REFERENCES money.journal(id),
+            fee bigint CHECK(fee BETWEEN 0 AND amount),
+            created_at timestamptz NOT NULL DEFAULT now(),
+            UNIQUE(order_id,client_key),
+            CHECK ((state='paid')=(journal_id IS NOT NULL)),
+            CHECK ((state='paid')=(fee IS NOT NULL))
+        );
+        CREATE TABLE mock.refunds (
+            id uuid PRIMARY KEY,
+            receipt uuid NOT NULL REFERENCES mock.receipts(id),
+            amount bigint NOT NULL CHECK(amount>0),
+            channel text NOT NULL CHECK(channel IN ('refund','bank')),
+            executed_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TRIGGER keep_refunds BEFORE UPDATE OR DELETE OR TRUNCATE ON mock.refunds
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE TABLE ops.refund_events (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            refund_id uuid NOT NULL REFERENCES market.refunds(id),
+            actor uuid NOT NULL REFERENCES people.accounts(id),
+            action text NOT NULL,
+            reason text NOT NULL,
+            recorded_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TRIGGER keep_refund_events BEFORE UPDATE OR DELETE OR TRUNCATE ON ops.refund_events
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE VIEW market.refund_totals AS
+            SELECT order_id, sum(amount) FILTER(WHERE state <> 'rejected')::bigint AS reserved,
+                   sum(amount) FILTER(WHERE state='paid')::bigint AS paid
+            FROM market.refunds GROUP BY order_id;
+    END IF;
+    PERFORM id,order_id,client_key,amount,reason,state,actor,decision,journal_id,fee FROM market.refunds LIMIT 0;
+    PERFORM id,receipt,amount,channel FROM mock.refunds LIMIT 0;
+    PERFORM account_id FROM ops.refund_reviewers LIMIT 0;
+    PERFORM refund_id,actor,action,reason FROM ops.refund_events LIMIT 0;
+    PERFORM order_id,reserved,paid FROM market.refund_totals LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

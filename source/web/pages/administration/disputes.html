@@ -1,0 +1,34 @@
+{% extends "layouts/base.html" %}
+{% block title %}Споры Mock · NEXUS HUB{% endblock %}
+{% block content %}
+  <h1>Споры Mock</h1>
+  {% if items.is_empty() %}<p>Нет открытых споров.</p>{% endif %}
+  {% for (id,title,amount,reason,state) in items %}
+  <article class="resource-version">
+    <h2>{{ title }} · {{ amount }} коп.</h2>
+    <p class="bio">{{ id }} · {{ reason }}</p>
+    <form method="post" action="/admin/disputes/{{ id }}/resolve">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Основание решения <input name="reason" required maxlength="500"></label>
+      <label>Действие
+        <select name="action" required>
+          <option value="">Выберите действие</option>
+          {% if state == "disputed" %}
+          <option value="approve">Вернуть через Mock</option>
+          <option value="reject">Отклонить</option>
+          <option value="bank_open">Открыть банковское оспаривание</option>
+          <option value="timeout">Mock · потеря ответа</option>
+          <option value="unsupported">Mock · операция не поддерживается</option>
+          {% else if state == "bank" %}
+          <option value="bank_paid">Банк подтвердил возмещение</option>
+          <option value="bank_denied">Банк отказал</option>
+          {% else %}
+          <option value="reconcile">Сверить исполнение без повторной отправки</option>
+          {% endif %}
+        </select>
+      </label>
+      <button>Зафиксировать решение</button>
+    </form>
+  </article>
+  {% endfor %}
+{% endblock %}

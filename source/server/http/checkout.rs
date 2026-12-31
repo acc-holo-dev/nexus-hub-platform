@@ -86,6 +86,9 @@ pub async fn buy(
         return Ok(view::render(
             StatusCode::GATEWAY_TIMEOUT,
             Receipt {
+                csrf: String::new(),
+                key: Uuid::now_v7(),
+                claims: vec![],
                 shell: member_shell(&app, &user, "market").await?,
                 order,
                 result: None,
@@ -103,6 +106,9 @@ pub async fn buy(
 #[derive(Template)]
 #[template(path = "pages/marketplace/order.html")]
 struct Receipt {
+    csrf: String,
+    key: Uuid,
+    claims: Vec<(Uuid, i64, String)>,
     shell: Shell,
     order: commerce::Order,
     result: Option<(Uuid, bool)>,
@@ -113,12 +119,21 @@ pub async fn order(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    let (_, user) = authenticate(&app, &headers).await?;
+    let (token, user) = authenticate(&app, &headers).await?;
     let order = commerce::owned(&app.pool, user.account_id(), id).await?;
     let result = Mock::lookup(&app.pool, &order).await?;
+    let claims = sqlx::query_as(
+        "SELECT id,amount,state FROM market.refunds WHERE order_id=$1 ORDER BY created_at",
+    )
+    .bind(id)
+    .fetch_all(&app.pool)
+    .await?;
     Ok(view::render(
         StatusCode::OK,
         Receipt {
+            csrf: token.csrf(),
+            key: Uuid::now_v7(),
+            claims,
             shell: member_shell(&app, &user, "market").await?,
             order,
             result,

@@ -7,6 +7,21 @@
   <p>{{ order.license }}</p>
   {% if let Some((id,confirmed)) = result %}
     <p class="bio">Mock · {{ id }} · {% if *confirmed %}платёж подтверждён{% else %}платёж отклонён{% endif %}</p>
+    {% if *confirmed %}
+    <h2>Возврат Mock</h2>
+    {% for (id,amount,state) in claims %}
+    <p class="bio">{{ id }} · {{ amount }} коп. ·
+      {% if state == "paid" %}возвращено{% else if state == "rejected" %}отказ{% else if state == "bank" %}банковский спор{% else if state == "unknown" %}ожидается подтверждение{% else if state == "review" %}требуется сверка{% else %}на рассмотрении{% endif %}
+    </p>
+    {% endfor %}
+    <form method="post" action="/cabinet/orders/{{ order.id }}/refund">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="client_key" value="{{ key }}">
+      <label>Сумма в копейках <input name="amount" type="number" min="1" max="{{ order.amount }}" required></label>
+      <label>Причина <input name="reason" maxlength="500" required></label>
+      <button>Открыть спор</button>
+    </form>
+    {% endif %}
   {% else %}
     <p>Ответ не получен. <a href="/cabinet/orders/{{ order.id }}">Проверить статус в Mock</a></p>
   {% endif %}
