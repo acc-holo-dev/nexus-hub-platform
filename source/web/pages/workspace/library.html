@@ -1,15 +1,37 @@
 {% extends "layouts/base.html" %}
 {% block title %}Моя библиотека · NEXUS HUB{% endblock %}
 {% block content %}
-  <h1>Моя библиотека MTA</h1>
-  {% if items.is_empty() %}<p>Доступных версий пока нет.</p>{% endif %}
-  {% for (version,title,hash) in items %}
-  <article class="resource-version">
-    <h2>{{ title }}</h2>
-    <p class="bio">Версия {{ version }}</p>
-    <p class="bio">SHA-256 · {{ hash }}</p>
-    <a href="/files/{{ version }}">Скачать ZIP</a>
-  </article>
-  {% endfor %}
-  <a href="/market/mock">Тестовые покупки</a>
+<div class="catalog studio buyer">
+  <div class="row"><div><h1>Моя библиотека</h1><p class="muted">Купленные ресурсы MTA и доступные версии.</p></div><a class="button" href="/market/mock">Тестовые покупки</a></div>
+  {% include "partials/buyer_nav.html" %}
+  <div class="studio-metrics">
+    <div><small>Доступных версий</small><strong>{{ stats.available }}</strong></div>
+    <div><small>Мои заказы</small><strong>{{ stats.orders }}</strong></div>
+    <div><small>Открытые споры</small><strong>{{ stats.open_cases }}</strong></div>
+  </div>
+  <p class="buyer-notice"><strong>Тестовый режим Mock.</strong> Деньги не списываются. Лицензия закреплена за точной купленной версией. Отозванные и заблокированные права доступны для просмотра в истории заказов.</p>
+  <section class="about studio-panel">
+    <div class="row"><h2>Доступные ресурсы</h2><span class="muted">По дате версии</span></div>
+    {% if items.items.is_empty() %}<p class="empty">Доступных версий пока нет. <a href="/cabinet/orders">Проверить заказы и права</a></p>{% endif %}
+    <div class="library-list">
+    {% for item in items.items %}
+      <article class="library-item">
+        <div class="library-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 3h10l6 6v12H4Z M14 3v6h6M10 4v3m2 1v3m-2 1v3m2 1v3"/></svg></div>
+        <div class="library-info">
+          <h3>{{ item.title }}</h3>
+          <div class="actions"><span class="status-chip" data-state="published">Доступен</span><span class="muted">{% if item.label != "" %}Версия {{ item.label }}{% else %}Версия без номера{% endif %} · {{ item.size }} КиБ · {{ item.date }} UTC</span></div>
+          {% if let Some(update) = item.update %}
+            <p class="buyer-update">{% if item.update_free %}<a href="/resources/{{ item.product_id }}">Актуальная бесплатная версия{% if item.update_label != "" %} {{ item.update_label }}{% endif %}</a>{% else if item.update_owned %}Актуальная версия{% if item.update_label != "" %} {{ item.update_label }}{% endif %} уже в библиотеке.{% else %}<a href="/market/mock?version={{ update }}">Актуальная версия{% if item.update_label != "" %} {{ item.update_label }}{% endif %}</a> · отдельная покупка Mock{% endif %}</p>
+          {% else if !item.current %}<p class="muted">Архивная купленная версия</p>{% endif %}
+          <details class="buyer-detail"><summary>Лицензия и идентификаторы</summary>
+            <p class="bio">Версия {{ item.id }}</p><p class="bio">SHA-256 · {{ item.hash }}</p><a href="/cabinet/orders/{{ item.order_id }}">Условия приобретённой лицензии</a>
+          </details>
+        </div>
+        <div class="library-actions"><a class="button" href="/files/{{ item.id }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Скачать ZIP</a><a href="/cabinet/orders/{{ item.order_id }}">Открыть заказ</a></div>
+      </article>
+    {% endfor %}
+    </div>
+    {% let list = items %}{% include "partials/pagination.html" %}
+  </section>
+</div>
 {% endblock %}

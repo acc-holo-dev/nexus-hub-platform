@@ -1,28 +1,39 @@
 {% extends "layouts/base.html" %}
-{% block title %}Выплаты Mock{% endblock %}
+{% block title %}Выплаты Mock · NEXUS HUB{% endblock %}
 {% block content %}
-<h1>Выплаты Mock</h1>
-<p>Только тестовые переводы. Удержание 14 дней. После смены получателя действует пауза 24 часа.</p>
-{% if let Some((name,ready)) = target %}
-<p>Получатель {{ name }} · {% if *ready %}подтверждён{% else %}действует пауза{% endif %}</p>
-{% endif %}
-<form method="post" action="/cabinet/payout-destination">
-<input type="hidden" name="csrf" value="{{ csrf }}">
-<label>Тестовый получатель <select name="recipient"><option>mock-a</option><option>mock-b</option></select></label>
-<label>Пароль аккаунта <input type="password" name="password" required autocomplete="current-password"></label>
-<button>Подтвердить получателя</button>
-</form>
-<h2>Доступно</h2>
-{% for (order,title,amount) in items %}
-<form method="post" action="/cabinet/payouts">
-<input type="hidden" name="csrf" value="{{ csrf }}">
-<input type="hidden" name="order" value="{{ order }}">
-<p>{{ title }} · {{ order }}</p>
-<button>Проверить выплату {{ amount }} коп.</button>
-</form>
-{% endfor %}
-<h2>История</h2>
-{% for (id,amount,state,name) in history %}
-<p>{{ id }} · {{ amount }} коп. · {{ name }} · {% if state=="paid" %}выплачено{% else if state=="declined" %}отказ{% else if state=="review" %}нужна сверка{% else %}в резерве{% endif %}</p>
-{% endfor %}
+<div class="catalog studio buyer">
+  <h1>Выплаты автора</h1><p class="muted">Подтверждение получателя, доступные суммы и история.</p>
+  {% include "partials/buyer_nav.html" %}
+  <p class="buyer-notice"><strong>Только тестовые переводы.</strong> Удержание 14 дней. После смены получателя действует пауза 24 часа.</p>
+  <div class="studio-grid">
+    <section class="about">
+      <h2>Получатель</h2>
+      {% if let Some((name,ready)) = target %}<p>Получатель {{ name }} · {% if *ready %}подтверждён{% else %}действует пауза{% endif %}</p>{% else %}<p class="muted">Получатель не настроен.</p>{% endif %}
+      <form method="post" action="/cabinet/payout-destination">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Тестовый получатель <select name="recipient"><option>mock-a</option><option>mock-b</option></select></label>
+      <label>Пароль аккаунта <input type="password" name="password" required autocomplete="current-password"></label>
+      <button>Подтвердить получателя</button>
+      </form>
+    </section>
+    <section class="about">
+      <h2>Доступно к проверке</h2>
+      {% if items.is_empty() %}<p class="muted">Нет доступных выплат.</p>{% endif %}
+      {% for (order,title,amount) in items %}
+      <form method="post" action="/cabinet/payouts" class="resource-version">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="order" value="{{ order }}">
+      <strong>{{ title }}</strong><small class="muted">{{ order }}</small>
+      <button>Проверить выплату {{ amount }} коп.</button>
+      </form>
+      {% endfor %}
+    </section>
+  </div>
+  <section class="about studio-panel">
+    <h2>История выплат</h2>
+    {% if history.is_empty() %}<p class="muted">История пуста.</p>{% endif %}
+    {% for (id,amount,state,name) in history %}
+    <div class="resource-version row"><div><strong>{{ amount }} коп.</strong><p class="muted">{{ name }} · {{ id }}</p></div><span class="status-chip" data-state="{{ state }}">{% if state=="paid" %}выплачено{% else if state=="declined" %}отказ{% else if state=="review" %}нужна сверка{% else %}в резерве{% endif %}</span></div>
+    {% endfor %}
+  </section>
+</div>
 {% endblock %}

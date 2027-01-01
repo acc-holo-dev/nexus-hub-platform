@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from commit_relay import CommitRelay
 from hashlib import sha256
 import socketserver
+import re
 import threading
 import time
 import os
@@ -115,6 +116,13 @@ def exercise(base, pg, relay):
         order = orders[0]
         assert order.startswith("/cabinet/orders/") and order == orders[1]
         assert "платёж подтверждён" in buyer.get(order)
+        oid=order.rsplit("/",1)[1]
+        assert f'data-order="{oid}"' in buyer.get("/cabinet/orders")
+        assert oid not in author.get("/cabinet/orders") and oid not in mod.get("/cabinet/orders")
+        guest.get("/cabinet/orders",303)
+        guest.get("/cabinet/library",303)
+        buyer.get("/cabinet/orders?after=bad",400)
+        buyer.get("/cabinet/library?after=bad",400)
         for stranger in (author, mod):
             stranger.get(order, 404)
         guest.get(order, 303)
@@ -188,6 +196,13 @@ def exercise(base, pg, relay):
                                                            decision="offer", reason="Новая версия"))
         downloads(buyer, (paid[0], newer), 404)
         exact(buyer, version, digest)
+        page=buyer.get("/cabinet/library")
+        assert page.count(f'href="/files/{version}"')==1
+        assert f'/market/mock?version={newer}' in page
+        assert form_value(buyer.get(f"/market/mock?version={newer}"),"version")==newer
+        assert 'name="version"' not in buyer.get(f"/market/mock?version={version}")
+        history=buyer.get("/cabinet/orders")
+        assert "платёж отклонён" in history and "платёж подтверждён" in history
     pg.stop()
     pg.start()
     with site(port, env, base / "replacement.log"):
@@ -200,6 +215,7 @@ def exercise(base, pg, relay):
         pg.sql(f"INSERT INTO market.antivirus_events(version_id,sha256,source,verdict,engine_database) SELECT id,sha256,'catalog','found','fixture/1' FROM market.versions WHERE id='{version}'")
         downloads(buyer, paid, 404)
         assert version not in buyer.get("/cabinet/library")
+        assert "Выдача заблокирована" in buyer.get(recovered)
         pg.sql(f"INSERT INTO market.antivirus_events(version_id,sha256,source,verdict,engine_database) SELECT id,sha256,'catalog','clean','fixture/2' FROM market.versions WHERE id='{version}'")
         pg.sql("SELECT market.review_false_positive(event_id,'Test independent rights') FROM market.antivirus_events WHERE verdict='found'")
         exact(buyer, version, digest)
@@ -236,11 +252,50 @@ def exercise(base, pg, relay):
         assert 'href="/cabinet/library" aria-current="page"' in buyer.get("/cabinet/library")
         http_bytes(buyer, "GET", "/files/" + version, 404)
     print("PASS webhook replay, atomic failure, lost COMMIT, outbox, version hash, revocation and AV", flush=True)
+    env.update(NEXUS_MOCK_OUTCOME="success")
+    with site(port,env,base/"buyer-workspace.log"):
+        # Второй покупатель получает только своё отдельное право.
+        page=mod.get(f"/market/mock?version={newer}")
+        second_form={k:form_value(page,k) for k in ("csrf","version","client_key","bps","accept")}
+        other=mod.post("/checkout",second_form)
+        other_id=other.rsplit("/",1)[1]
+        assert other_id in mod.get("/cabinet/orders") and other_id not in buyer.get("/cabinet/orders")
+        buyer.get(other,404)
+        mod.get(order,404)
+        assert newer in mod.get("/cabinet/library") and version not in mod.get("/cabinet/library")
+        http_bytes(mod,"GET",f"/files/{newer}",200)
+        http_bytes(mod,"GET",f"/files/{version}",404)
+        free_update=upload(author,draft,zip_fixture(True,seed=89),label="3.0.0")
+        wait_state(author,draft,free_update,"pending_review")
+        mod.post(f"/admin/moderation/{free_update}/decision",dict(csrf=csrf(mod,"/admin/moderation"),decision="approve",reason="Бесплатное обновление"))
+        update_page=buyer.get("/cabinet/library")
+        assert "Актуальная бесплатная версия 3.0.0" in update_page and paid[0] in update_page
+        http_bytes(buyer,"GET",f"/files/{newer}",200)
+        http_bytes(guest,"GET",paid[0]+"/download",200)
+        # 101 дополнительных непринятых оплатой снимков — пагинация без изменения журнала.
+        pg.sql(f"""INSERT INTO market.orders(id,buyer,seller,client_key,version_id,sha256,title,license,amount,currency,bps,fee,accepted_at)
+            SELECT gen_random_uuid(),buyer,seller,gen_random_uuid(),version_id,sha256,title,license,amount,currency,bps,fee,now()
+            FROM market.orders CROSS JOIN generate_series(1,101) WHERE id='{oid}'""")
+        expected=set(pg.sql(f"SELECT id FROM market.orders WHERE buyer=(SELECT buyer FROM market.orders WHERE id='{oid}')").decode().splitlines())
+        seen=[]
+        path="/cabinet/orders"
+        while path:
+            page=buyer.get(path)
+            seen.extend(re.findall(r'data-order="([a-f0-9-]+)"',page))
+            assert len(seen)<=len(expected)
+            cursor=re.search(r'rel="next" href="([^"]+)"',page)
+            path="/cabinet/orders"+cursor[1] if cursor else None
+        assert set(seen)==expected and len(seen)==len(expected)
+        assert other_id not in seen
+    print("PASS buyer history pagination, owner isolation, exact purchased version and update offer",flush=True)
     env.update(NEXUS_PAYMENTS="off")
     with site(port, env, base / "off.log"):
         buyer.get("/market/mock", 404)
         buyer.get(order, 404)
-        downloads(guest, paid, 404)
+        buyer.get("/cabinet/orders",404)
+        buyer.get("/cabinet/library",404)
+        http_bytes(guest,"GET",f"/files/{paid[1]}",404)
+        downloads(guest,(paid[0],free_update),200)
         downloads(guest, free, 200)
     print("PASS Mock checkout, owner isolation, retries, tariff, timeout, decline, restart, GET/HEAD", flush=True)
 

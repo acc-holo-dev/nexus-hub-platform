@@ -4,27 +4,58 @@ use crate::{
 };
 use askama::Template;
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use uuid::Uuid;
+use nexus_foundation::{Page, Pagination};
+use nexus_market::commerce::buyer::{self, BuyerOrder, BuyerStats, LibraryItem};
 
 #[derive(Template)]
 #[template(path = "pages/workspace/library.html")]
 struct Library {
     shell: Shell,
-    items: Vec<(Uuid, String, String)>,
+    stats: BuyerStats,
+    items: Page<LibraryItem>,
 }
 
-pub async fn library(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+pub async fn library(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
     let (_, user) = super::authenticate(&app, &headers).await?;
-    let items = nexus_market::commerce::entitlements::library(&app.pool, user.account_id()).await?;
+    let owner = user.account_id();
     Ok(view::render(
         StatusCode::OK,
         Library {
             shell: super::member_shell(&app, &user, "library").await?,
-            items,
+            stats: buyer::stats(&app.pool, owner).await?,
+            items: buyer::library(&app.pool, owner, page).await?,
+        },
+    ))
+}
+
+#[derive(Template)]
+#[template(path = "pages/workspace/orders.html")]
+struct Orders {
+    shell: Shell,
+    stats: BuyerStats,
+    items: Page<BuyerOrder>,
+}
+pub async fn orders(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
+    let (_, user) = super::authenticate(&app, &headers).await?;
+    let owner = user.account_id();
+    Ok(view::render(
+        StatusCode::OK,
+        Orders {
+            shell: super::member_shell(&app, &user, "orders").await?,
+            stats: buyer::stats(&app.pool, owner).await?,
+            items: buyer::orders(&app.pool, owner, page).await?,
         },
     ))
 }

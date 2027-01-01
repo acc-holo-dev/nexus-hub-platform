@@ -1,30 +1,51 @@
 {% extends "layouts/base.html" %}
-{% block title %}Тестовый заказ · NEXUS HUB{% endblock %}
+{% block title %}Заказ Mock · NEXUS HUB{% endblock %}
 {% block content %}
-  <h1>{{ order.title }}</h1>
-  <p class="bio">Заказ {{ order.id }} · версия {{ order.version_id }}</p>
-  <p>{{ order.amount / 100 }} {{ order.currency }} · комиссия {{ order.fee / 100 }} руб. {{ order.fee % 100 }} коп.</p>
-  <p>{{ order.license }}</p>
-  {% if let Some((id,confirmed)) = result %}
-    <p class="bio">Mock · {{ id }} · {% if *confirmed %}платёж подтверждён{% else %}платёж отклонён{% endif %}</p>
-    {% if *confirmed %}
-    <h2>Возврат Mock</h2>
-    {% for (id,amount,state) in claims %}
-    <p class="bio">{{ id }} · {{ amount }} коп. ·
-      {% if state == "paid" %}возвращено{% else if state == "rejected" %}отказ{% else if state == "bank" %}банковский спор{% else if state == "unknown" %}ожидается подтверждение{% else if state == "review" %}требуется сверка{% else %}на рассмотрении{% endif %}
-    </p>
+<div class="catalog studio buyer">
+  <a class="back" href="/cabinet/orders">← Мои заказы</a>
+  <div class="row"><div><h1>{{ order.title }}</h1><p class="muted">Заказ Mock № {{ order.short_id() }} · {{ order.date }} UTC{% if order.label != "" %} · Версия {{ order.label }}{% endif %}</p></div><span class="status-chip" data-state="{{ order.state }}">{{ order.status() }}</span></div>
+  {% include "partials/buyer_nav.html" %}
+  {% if timeout %}<p class="buyer-notice" role="status">Ответ при оформлении не получен. <a href="/cabinet/orders/{{ order.id }}">Проверить текущий статус</a>. Не создавайте повторный заказ.</p>{% endif %}
+  <div class="studio-metrics">
+    <div><small>Сумма заказа Mock</small><strong>{{ order.amount / 100 }} ₽</strong></div>
+    <div><small>Возвращено Mock</small><strong>{{ order.refunded / 100 }} ₽{% if order.refunded % 100 != 0 %} {{ order.refunded % 100 }} коп.{% endif %}</strong></div>
+    <div><small>Право на версию</small><strong class="studio-value">{{ order.access() }}</strong></div>
+  </div>
+  <div class="studio-grid">
+    <section class="about">
+      <h2>Лицензия и версия</h2>
+      <p>{{ order.license }}</p>
+      {% if order.available && !timeout %}<p><a class="button" href="/files/{{ order.version_id }}">Скачать купленный ZIP</a></p>{% else %}<p class="muted">Выдача по этому заказу недоступна. Другие приобретённые версии проверяйте в библиотеке.</p>{% endif %}
+      <details class="buyer-detail"><summary>Идентификаторы и контрольная сумма</summary>
+        <p class="bio">Заказ {{ order.id }}</p><p class="bio">Версия {{ order.version_id }}</p>
+        <p class="bio">SHA-256 · {{ order.hash }}</p>
+        {% if let Some(id) = order.receipt %}<p class="bio">Mock · {{ id }}</p>{% endif %}
+      </details>
+    </section>
+    <section class="about">
+      <h2>Платёж</h2>
+      <dl class="buyer-facts"><div><dt>Провайдер</dt><dd>Mock</dd></div><div><dt>Состояние</dt><dd>{{ order.status() }}</dd></div><div><dt>Комиссия в цене</dt><dd>{{ order.fee / 100 }} руб. {{ order.fee % 100 }} коп.</dd></div></dl>
+      <p class="muted">Деньги не списываются. Реальные платежи отключены.</p>
+      {% if !order.settled %}<p><a href="/cabinet/orders/{{ order.id }}">Проверить статус в Mock</a></p>{% endif %}
+    </section>
+  </div>
+  <section class="about studio-panel">
+    <h2>Возвраты и споры</h2>
+    {% if claims.items.is_empty() %}<p class="muted">Заявлений пока нет.</p>{% endif %}
+    {% for claim in claims.items %}
+      <article class="resource-version"><div class="row"><div><strong>{{ claim.amount / 100 }} ₽{% if claim.amount % 100 != 0 %} {{ claim.amount % 100 }} коп.{% endif %}</strong><small class="muted"> · {{ claim.date }} UTC</small></div><span class="status-chip" data-state="{{ claim.state }}">{{ claim.status() }}</span></div><p class="bio">{{ claim.reason }}</p><details class="buyer-detail"><summary>Номер дела</summary><p class="bio">{{ claim.id }}</p></details></article>
     {% endfor %}
-    <form method="post" action="/cabinet/orders/{{ order.id }}/refund">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="client_key" value="{{ key }}">
-      <label>Сумма в копейках <input name="amount" type="number" min="1" max="{{ order.amount }}" required></label>
-      <label>Причина <input name="reason" maxlength="500" required></label>
+    {% let list = claims %}{% include "partials/pagination.html" %}
+    {% if order.can_claim() && !timeout %}
+    <h3 class="buyer-subheading">Открыть спор Mock</h3>
+    <p class="muted">Доступно к рассмотрению: {{ order.remaining / 100 }} ₽{% if order.remaining % 100 != 0 %} {{ order.remaining % 100 }} коп.{% endif %}. Открытие спора не является подтверждением возврата.</p>
+    <form method="post" action="/cabinet/orders/{{ order.id }}/refund" class="studio-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="client_key" value="{{ key }}">
+      <label>Сумма в копейках <input name="amount" type="number" min="1" max="{{ order.remaining }}" required></label>
+      <label class="wide">Причина <textarea name="reason" maxlength="500" rows="3" required></textarea></label>
       <button>Открыть спор</button>
     </form>
-    {% endif %}
-  {% else %}
-    <p>Ответ не получен. <a href="/cabinet/orders/{{ order.id }}">Проверить статус в Mock</a></p>
-  {% endif %}
-  <p>Деньги не списываются. <a href="/cabinet/library">Проверить доступ в библиотеке</a></p>
-  <a href="/market/mock">К предложениям</a>
+    {% else %}<p class="muted">Новый спор недоступен: платёж не обработан или сумма уже зарезервирована либо возвращена.</p>{% endif %}
+  </section>
+</div>
 {% endblock %}

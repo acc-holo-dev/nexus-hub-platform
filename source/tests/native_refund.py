@@ -51,6 +51,10 @@ def refunds(pg, buyer, author, reviewer, order, other):
     assert pg.sql("SELECT sum(amount),sum(fee),count(journal_id) FROM market.refunds") == b"100000|10000|2"
     assert pg.sql("SELECT count(*) FROM mock.refunds") == b"2"
     assert pg.sql("SELECT order_id FROM market.entitlements WHERE revoked_at IS NOT NULL").decode() == oid
+    detail=buyer.get(order)
+    assert "Право отозвано" in detail and "возвращено" in detail
+    assert 'name="client_key"' not in detail
+    assert "Право отозвано" in buyer.get("/cabinet/orders")
     key = uuid4()
     buyer.post(other + "/refund", dict(form, client_key=key, amount=1000))
     bank = case(key)

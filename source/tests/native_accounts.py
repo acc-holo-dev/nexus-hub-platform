@@ -310,6 +310,7 @@ def first_run(port, mailbox):
         page = alice.get(path)
         assert "@alice" in page and 'href="/register"' not in page
         assert 'href="/cabinet/library"' not in page
+        assert 'href="/cabinet/orders"' not in page
         assert 'href="/admin/moderation"' not in page and 'href="/login"' not in page
     page = alice.get("/cabinet")
     revision = form_value(page, "version")
