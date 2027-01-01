@@ -188,7 +188,7 @@ pub async fn change(
         return Err(ChangeError::Denied);
     }
     let active =
-        sqlx::query("SELECT id FROM people.accounts WHERE id=$1 AND status='active' FOR UPDATE")
+        sqlx::query("SELECT id FROM people.accounts WHERE id=$1 AND status='active' FOR SHARE")
             .bind(target)
             .fetch_optional(&mut **tx)
             .await?

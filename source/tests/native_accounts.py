@@ -449,7 +449,11 @@ def verify_administration(pg, port, cookies, worker, env):
     owner.post(path, dict(command, password="wrong"), 401)
     for role in ("owner", "finance"):
         owner.post(path, dict(command, role=role), 422)
-    owner.post(path, command)
+    def grant(_):
+        return Client(port, owner.cookies.copy()).post(path, command, (303, 409))
+
+    with ThreadPoolExecutor(2) as threads:
+        assert list(threads.map(grant, range(2))).count(path) == 1
     owner.post(path, command, 409)
     assert 'href="/admin/moderation"' in member.get("/admin")
     member.get("/admin/accounts", 404)
