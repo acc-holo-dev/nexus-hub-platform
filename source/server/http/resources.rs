@@ -119,7 +119,7 @@ pub async fn upload(
 
     // Время ограничивает всю форму, а не только промежутки между её фрагментами.
     // Поэтому даже клиент, медленно присылающий байты, освобождает слот передачи.
-    let bytes = tokio::time::timeout(UPLOAD_TIMEOUT, async {
+    let (bytes, cover) = tokio::time::timeout(UPLOAD_TIMEOUT, async {
         // CSRF проверяется до чтения файла. Форма всегда отправляет скрытое поле первым.
         let csrf = data
             .next_field()
@@ -153,12 +153,24 @@ pub async fn upload(
             bytes.extend_from_slice(&chunk);
         }
         drop(file);
+        let mut cover = Vec::new();
+        if let Some(mut field) = data.next_field().await.map_err(multipart_error)? {
+            if field.name() != Some("cover") || uri.path().ends_with("/mock-versions") {
+                return Err(AppError::Invalid("Ожидается обложка ресурса."));
+            }
+            while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
+                if cover.len() + chunk.len() > super::covers::MAX_INPUT {
+                    return Err(AppError::Invalid("Обложка не должна превышать 3 МиБ."));
+                }
+                cover.extend_from_slice(&chunk);
+            }
+        }
         if bytes.is_empty() || data.next_field().await.map_err(multipart_error)?.is_some() {
             return Err(AppError::Invalid(
                 "Форма должна содержать один непустой ZIP-архив.",
             ));
         }
-        Ok::<_, AppError>(bytes)
+        Ok::<_, AppError>((bytes, cover))
     })
     .await
     .map_err(|_| AppError::UploadTimeout)??;
@@ -168,6 +180,15 @@ pub async fn upload(
     let storage = app.storage.clone();
     storage
         .spawn_protected(permit, async move {
+            let cover = if cover.is_empty() {
+                None
+            } else {
+                Some(
+                    tokio::task::spawn_blocking(move || super::covers::encode(cover))
+                        .await
+                        .map_err(|_| AppError::Store)??,
+                )
+            };
             // Сеанс блокируется до фиксации версии и освобождается при отказе.
             let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
             principal.lock(&mut transaction).await?;
@@ -200,6 +221,15 @@ pub async fn upload(
                 .await
             {
                 // COMMIT ещё не выполнялся. При неуспешном удалении файл учитывается общей квотой.
+                app.storage.remove_unregistered(archive.id).await;
+                return Err(error.into());
+            }
+            if let Some(jpeg) = cover
+                && let Err(error) = app
+                    .resources
+                    .store_cover(&mut transaction, archive.id, jpeg)
+                    .await
+            {
                 app.storage.remove_unregistered(archive.id).await;
                 return Err(error.into());
             }
@@ -304,17 +334,40 @@ pub async fn revoke(
     Ok(Redirect::to(&format!("/author/resources/{resource}")))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct CatalogQuery {
+    after: Option<nexus_foundation::Cursor>,
+    q: String,
+    sort: String,
+}
+
 pub async fn catalog(
     State(app): State<App>,
     headers: HeaderMap,
-    Query(page): Query<Pagination>,
+    Query(filter): Query<CatalogQuery>,
 ) -> Result<Response, AppError> {
+    let query = filter.q.trim().to_owned();
+    if query.chars().count() > 100 || !matches!(filter.sort.as_str(), "" | "new" | "old") {
+        return Err(AppError::Invalid("Проверьте параметры поиска."));
+    }
+    let oldest = filter.sort == "old";
     Ok(view::render(
         StatusCode::OK,
         Catalog {
             mock: app.mock.is_some(),
             shell: super::shell(&app, &headers, "market").await?,
-            resources: app.resources.catalog(page).await?,
+            resources: app
+                .resources
+                .catalog(Pagination::from_cursor(filter.after), &query, oldest)
+                .await?,
+            encoded: percent_encoding::utf8_percent_encode(
+                &query,
+                percent_encoding::NON_ALPHANUMERIC,
+            )
+            .to_string(),
+            query,
+            oldest,
         },
     ))
 }

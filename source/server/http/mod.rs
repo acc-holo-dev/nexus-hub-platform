@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod checkout;
+pub mod covers;
 pub mod library;
 pub mod payment;
 pub mod profile;

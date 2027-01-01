@@ -94,6 +94,7 @@ pub fn router(app: App, authority: String) -> Router {
         .route("/cabinet/sessions/{id}/revoke", post(accounts::revoke))
         .route("/profile/{username}", get(profile::public))
         .route("/market", get(resources::catalog))
+        .route("/covers/{id}", get(crate::http::covers::show))
         .route("/resources/{id}", get(resources::published))
         .route("/resources/{id}/download", get(resources::latest))
         .route("/files/{id}", get(resources::by_version))
@@ -104,7 +105,9 @@ pub fn router(app: App, authority: String) -> Router {
         .route("/author/resources/{id}", get(resources::draft))
         .route(
             "/author/resources/{id}/versions",
-            post(resources::upload).layer(DefaultBodyLimit::max(MAX_ARCHIVE + 64 * 1024)),
+            post(resources::upload).layer(DefaultBodyLimit::max(
+                MAX_ARCHIVE + crate::http::covers::MAX_INPUT + 64 * 1024,
+            )),
         )
         .route("/author/versions/{id}/revoke", post(resources::revoke))
         .route("/admin/moderation", get(resources::queue))

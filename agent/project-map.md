@@ -8,6 +8,7 @@
 | Сборка и проверки | [Cargo.toml](../source/Cargo.toml), [CI](../.github/workflows/ci.yml) | [Рабочий процесс](workflow.md), контрольные условия выпуска |
 | Аккаунт, сессия и профиль | [HTTP аккаунтов](../source/server/http/accounts.rs), [HTTP профиля](../source/server/http/profile.rs), [people/identity](../source/module/people/src/identity/mod.rs) | [Аккаунты](../doc/accounts.md), [маршруты](../doc/release-architecture/ROUTES.md), [данные](../doc/release-architecture/DATA.md) |
 | Верхняя панель, левое меню, тема | [Базовый шаблон](../source/web/layouts/base.html), [ссылки](../source/web/partials/sections.html), [модель](../source/server/view.rs), [тема и клавиатура](../source/web/scripts/shell.js) | [Интерфейс](../doc/interface.md) |
+| Каталог MTA и обложки | [Загрузка и каталог](../source/server/http/resources.rs), [обработка изображений](../source/server/http/covers.rs), [запросы](../source/module/market/src/resources/storage.rs) | [Контракт](../doc/interface.md) |
 | Списки и переходы | [Границы страницы](../source/module/foundation/src/lib.rs), [кнопка](../source/web/partials/pagination.html) | [Интерфейс](../doc/interface.md) |
 | Проверка ZIP | [Процесс и очередь](../source/server/jobs/scan.rs), [проверка содержимого](../source/server/jobs/scan/validate.rs) | [Публикация](../doc/publication.md) |
 | Бесплатная публикация MTA | [Модуль market](../source/module/market/src/resources/mod.rs), [HTTP](../source/server/http/resources.rs) | [Как опубликовать](../doc/publication.md) |

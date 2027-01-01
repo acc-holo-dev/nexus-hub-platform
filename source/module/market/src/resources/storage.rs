@@ -2,7 +2,7 @@ use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{Error, Resource, Resources, Version};
+use super::{Error, Listing, Resource, Resources, Version};
 
 #[derive(sqlx::FromRow)]
 pub struct StorageLimits {
@@ -280,37 +280,83 @@ impl Resources {
         .await?)
     }
 
-    pub async fn catalog(&self, page: Pagination) -> Result<Page<Resource>, Error> {
-        let (at, id, limit) = page.bounds();
-        let rows = sqlx::query_as(
-            "SELECT p.id, p.title, p.description, v.id, (extract(epoch FROM v.published_at) * 1000000)::bigint
-             FROM market.versions v JOIN market.products p ON p.id = v.product_id
-             WHERE p.game = 'mta' AND v.state = 'published' AND v.delivery = 'free'
-               AND ($1::bigint IS NULL OR (v.published_at, v.id) <
-                    (TIMESTAMPTZ 'epoch' + $1::bigint * interval '1 microsecond', $2::uuid))
-             ORDER BY v.published_at DESC, v.id DESC LIMIT $3",
-        ).bind(at).bind(id).bind(limit).fetch_all(&self.0).await?;
-        Ok(Page::from_rows(
-            rows,
-            |(id, title, description, version, at)| {
-                (
-                    Resource {
-                        id,
-                        title,
-                        description,
-                    },
-                    at,
-                    version,
-                )
-            },
-        ))
+    pub async fn store_cover(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        version: Uuid,
+        jpeg: Vec<u8>,
+    ) -> Result<(), Error> {
+        sqlx::query("INSERT INTO market.covers(version_id,jpeg) VALUES($1,$2)")
+            .bind(version)
+            .bind(jpeg)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
     }
 
-    pub async fn published(&self, id: Uuid) -> Result<Resource, Error> {
-        sqlx::query_as(
-            "SELECT p.id, p.title, p.description FROM market.products p JOIN market.versions v ON v.product_id = p.id
-             WHERE p.id = $1 AND v.state = 'published' AND v.delivery = 'free'",
-        ).bind(id).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
+    pub async fn cover(&self, version: Uuid, actor: Option<Uuid>) -> Result<Vec<u8>, Error> {
+        sqlx::query_scalar(
+            "SELECT c.jpeg FROM market.covers c JOIN market.versions v ON v.id=c.version_id
+          JOIN market.products p ON p.id=v.product_id WHERE v.id=$1 AND v.delivery='free' AND
+          (v.state='published' OR (v.state='pending_review' AND p.owner_id<>$2
+          AND EXISTS(SELECT FROM ops.publication_moderators WHERE account_id=$2)))",
+        )
+        .bind(version)
+        .bind(actor)
+        .fetch_optional(&self.0)
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
+    const PUBLIC: &'static str =
+        "SELECT p.id, v.id AS version,p.title,p.description,u.key AS author,
+        to_char(v.published_at AT TIME ZONE 'UTC','DD.MM.YYYY') AS published,
+        CASE WHEN v.size_bytes<1024 THEN v.size_bytes::text||' Б'
+             WHEN v.size_bytes<1048576 THEN round(v.size_bytes::numeric/1024,1)::text||' КиБ'
+             ELSE round(v.size_bytes::numeric/1048576,1)::text||' МиБ' END AS size,
+        EXISTS(SELECT FROM market.covers WHERE version_id=v.id) AS covered,
+        (extract(epoch FROM v.published_at)*1000000)::bigint AS micros
+        FROM market.versions v JOIN market.products p ON p.id=v.product_id
+        JOIN people.usernames u ON u.account_id=p.owner_id AND u.kind='current'
+        WHERE p.game='mta' AND v.state='published' AND v.delivery='free'";
+
+    pub async fn catalog(
+        &self,
+        page: Pagination,
+        term: &str,
+        oldest: bool,
+    ) -> Result<Page<Listing>, Error> {
+        let (at, id, limit) = page.bounds();
+        let (cmp, dir) = if oldest { (">", "ASC") } else { ("<", "DESC") };
+        // Локаль C в нативной БД не гарантирует регистронезависимый поиск кириллицы.
+        let sql = format!(
+            "{} AND ($4='' OR strpos(lower(translate(p.title||' '||p.description||' @'||u.key,
+            'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ','абвгдеёжзийклмнопрстуфхцчшщъыьэюя')), $4)>0)
+            AND ($1::bigint IS NULL OR (v.published_at,v.id) {cmp}
+              (TIMESTAMPTZ 'epoch'+ $1::bigint * interval '1 microsecond',$2::uuid))
+            ORDER BY v.published_at {dir},v.id {dir} LIMIT $3",
+            Self::PUBLIC
+        );
+        let rows = sqlx::query_as::<_, Listing>(&sql)
+            .bind(at)
+            .bind(id)
+            .bind(limit)
+            .bind(term.to_lowercase())
+            .fetch_all(&self.0)
+            .await?;
+        Ok(Page::from_rows(rows, |row| {
+            let at = row.micros;
+            let id = row.version;
+            (row, at, id)
+        }))
+    }
+
+    pub async fn published(&self, id: Uuid) -> Result<Listing, Error> {
+        sqlx::query_as(&format!("{} AND p.id=$1", Self::PUBLIC))
+            .bind(id)
+            .fetch_optional(&self.0)
+            .await?
+            .ok_or(Error::NotFound)
     }
 
     pub async fn download(&self, version: Uuid) -> Result<Archive, Error> {

@@ -27,6 +27,19 @@ impl From<sqlx::Error> for Error {
 }
 
 #[derive(sqlx::FromRow)]
+pub struct Listing {
+    pub id: Uuid,
+    pub version: Uuid,
+    pub title: String,
+    pub description: String,
+    pub author: String,
+    pub published: String,
+    pub size: String,
+    pub covered: bool,
+    pub micros: i64,
+}
+
+#[derive(sqlx::FromRow)]
 pub struct Resource {
     pub id: Uuid,
     pub title: String,
@@ -42,6 +55,7 @@ pub struct Version {
 
 #[derive(sqlx::FromRow)]
 pub struct ReviewItem {
+    pub covered: bool,
     pub paid: bool,
     pub version_id: Uuid,
     pub title: String,
