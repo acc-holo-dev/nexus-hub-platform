@@ -1,0 +1,8 @@
+{% if resource.covered %}
+<img class="poster" src="/covers/{{ resource.version }}" alt="Обложка ресурса" loading="lazy">
+{% else %}
+<div class="poster placeholder" aria-hidden="true">
+  <svg viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg>
+  MTA
+</div>
+{% endif %}

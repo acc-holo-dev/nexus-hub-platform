@@ -1,9 +1,25 @@
 {% extends "layouts/base.html" %}
 {% block title %}{{ resource.title }} · NEXUS HUB{% endblock %}
 {% block content %}
-  <p><a href="/market">Каталог MTA</a></p>
+<div class="catalog">
+  <a class="back" href="/market">← Каталог MTA</a>
   <h1>{{ resource.title }}</h1>
-  <p class="bio">{{ resource.description }}</p>
-  <p>В режиме local-structural антивирусная проверка не выполняется. В режиме required используется ClamAV. Проверьте архив перед использованием.</p>
-  <p><a class="button" href="/resources/{{ resource.id }}/download">Скачать ZIP бесплатно</a></p>
+  <div class="listing">
+    <div class="artwork">{% include "partials/cover.html" %}</div>
+    <aside class="download">
+      <h2>Бесплатно</h2>
+      <a class="button" href="/resources/{{ resource.id }}/download">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg> Скачать ZIP бесплатно
+      </a>
+      <dl>
+        <div><dt>Автор</dt><dd><a href="/profile/{{ resource.author }}">@{{ resource.author }}</a></dd></div>
+        <div><dt>Игра</dt><dd>Multi Theft Auto</dd></div>
+        <div><dt>Опубликовано</dt><dd>{{ resource.published }}</dd></div>
+        <div><dt>Размер ZIP</dt><dd>{{ resource.size }}</dd></div>
+      </dl>
+      <small>Проверяйте архив перед использованием. В режиме local-structural антивирусная проверка не выполняется. В режиме required используется ClamAV.</small>
+    </aside>
+    <section class="about"><h2>Описание</h2><p class="bio">{{ resource.description }}</p></section>
+  </div>
+</div>
 {% endblock %}

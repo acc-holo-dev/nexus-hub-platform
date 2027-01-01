@@ -5,6 +5,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+import base64
 import os
 import random
 import re
@@ -127,7 +128,7 @@ def http_bytes(client, method, path, status, data=None, headers=None):
         connection.close()
 
 
-def upload(client, draft, archive, expected=303, paid=False):
+def upload(client, draft, archive, expected=303, paid=False, cover=None):
     boundary = secrets.token_hex(18)
     body = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n'
@@ -135,6 +136,10 @@ def upload(client, draft, archive, expected=303, paid=False):
         f'--{boundary}\r\nContent-Disposition: form-data; name="archive"; filename="mta.zip"\r\n'
         'Content-Type: application/zip\r\n\r\n'
     ).encode() + archive + f"\r\n--{boundary}--\r\n".encode()
+    if cover is not None:
+        end = f"\r\n--{boundary}--\r\n".encode()
+        part = f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="cover"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n'
+        body = body.removesuffix(end) + part.encode() + cover + end
     headers, _ = http_bytes(
         client, "POST", draft + ("/mock-versions" if paid else "/versions"), expected, body,
         {"Content-Type": f"multipart/form-data; boundary={boundary}", "Origin": f"http://127.0.0.1:{client.port}"},
@@ -157,6 +162,7 @@ def wait_state(author, draft, version, state):
 
 def hidden(guest, public, version):
     assert TITLE not in guest.get("/market")
+    http_bytes(guest, "GET", f"/covers/{version}", 404)
     guest.get(public, 404)
     guest.get(public + "/download", 404)
     http_bytes(guest, "HEAD", public + "/download", 404)
@@ -312,8 +318,14 @@ def publish(port, mailbox, environment, postgres):
             assert {p.name: p.read_bytes() for p in objects.glob("*.zip")} == before
             assert os.statvfs(volume).f_bavail == 1
         print("PASS partial ZIP write on 8 MiB tmpfs, rollback and old bytes preserved", flush=True)
-    version = upload(author, draft, payload)
+    upload(author, draft, payload, expected=422, cover=b"<svg/>")
+    upload(author, draft, payload, expected=422, cover=b"x" * (3 * 1024 * 1024 + 1))
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    version = upload(author, draft, payload, cover=png)
     pending = wait_state(author, draft, version, "pending_review")
+    headers, preview = http_bytes(moderator, "GET", f"/covers/{version}", 200)
+    assert headers["Content-Type"] == "image/jpeg" and preview.startswith(bytes.fromhex("ffd8"))
+    http_bytes(author, "GET", f"/covers/{version}", 404)
     assert "Структура ZIP проверена" in pending and "антивирусная проверка не выполняется" in pending
     assert "антивирусная проверка не выполняется" in moderator.get("/admin/moderation")
     hidden(guest, public, version)
@@ -452,6 +464,11 @@ def publish(port, mailbox, environment, postgres):
     stored.write_bytes(payload)
     assert moderator.post(f"/admin/moderation/{version}/decision", decision) == "/admin/moderation"
     assert TITLE in guest.get("/market")
+    assert f"/covers/{version}" in guest.get(public)
+    assert http_bytes(guest, "GET", f"/covers/{version}", 200)[1] == preview
+    assert TITLE in guest.get("/market?q=mta&sort=old")
+    assert TITLE not in guest.get("/market?q=%25")
+    print("PASS normalized cover, moderation, search and public card", flush=True)
     assert TITLE in guest.get("/")
     http_bytes(guest, "HEAD", public + "/download", 200)
     # Сначала доказываем запрет даже для старой сборки. Затем на одноразовой БД

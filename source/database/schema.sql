@@ -775,6 +775,13 @@ BEGIN
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;
     PERFORM key, account_id, kind, created_at FROM people.usernames LIMIT 0;
+    IF to_regclass('market.covers') IS NULL THEN
+        CREATE TABLE market.covers (
+            version_id uuid PRIMARY KEY REFERENCES market.versions(id) ON DELETE CASCADE,
+            jpeg bytea NOT NULL CHECK(octet_length(jpeg) BETWEEN 1 AND 1048576)
+        );
+    END IF;
+    PERFORM version_id,jpeg FROM market.covers LIMIT 0;
     PERFORM account_id, display_name, bio_document, show_bio, version, updated_at FROM people.profiles LIMIT 0;
     PERFORM id, account_id, purpose, digest, expires_at, used_at FROM people.challenges LIMIT 0;
     PERFORM id, account_id, subject_hash, kind, auth_epoch, issued_at, idle_until,

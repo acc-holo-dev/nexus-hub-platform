@@ -18,6 +18,8 @@ name = "nexus-hub"
 path = "server/main.rs"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+percent-encoding = "2"
 nexus-foundation = { path = "module/foundation" }
 httpdate = "1"
 askama = { version = "0.14", default-features = false, features = ["config", "derive", "std"] }

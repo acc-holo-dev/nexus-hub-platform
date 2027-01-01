@@ -37,6 +37,9 @@ pub struct Pagination {
 }
 
 impl Pagination {
+    pub fn from_cursor(after: Option<Cursor>) -> Self {
+        Self { after }
+    }
     pub fn bounds(self) -> (Option<i64>, Option<Uuid>, i64) {
         (
             self.after.map(|c| c.micros),

@@ -139,14 +139,17 @@ pub struct Queue {
 pub struct Catalog {
     pub mock: bool,
     pub shell: Shell,
-    pub resources: Page<Resource>,
+    pub resources: Page<nexus_market::resources::Listing>,
+    pub query: String,
+    pub encoded: String,
+    pub oldest: bool,
 }
 
 #[derive(Template)]
 #[template(path = "pages/marketplace/resource.html")]
 pub struct Published {
     pub shell: Shell,
-    pub resource: Resource,
+    pub resource: nexus_market::resources::Listing,
 }
 
 pub enum AppError {

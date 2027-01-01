@@ -9,6 +9,8 @@
   <form method="post" action="/author/resources/{{ resource.id }}/versions" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>ZIP-архив <input name="archive" type="file" accept=".zip,application/zip" required></label>
+    <label>Обложка (необязательно) <input name="cover" type="file" accept="image/png,image/jpeg"></label>
+    <small>JPEG или PNG до 3 МиБ, до 4096 × 4096. Для каталога лучше 16:9.</small>
     <button>Отправить на проверку</button>
   </form>
   {% if mock %}

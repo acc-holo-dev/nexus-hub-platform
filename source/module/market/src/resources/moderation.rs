@@ -45,7 +45,7 @@ impl Resources {
         }
         let (at, id, limit) = page.bounds();
         let rows = sqlx::query_as(
-            "SELECT v.delivery='entitled', v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
+            "SELECT EXISTS(SELECT FROM market.covers WHERE version_id=v.id),v.delivery='entitled', v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
              FROM market.versions v JOIN market.products p ON p.id = v.product_id
              JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'
              WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery IN ('free','entitled')
@@ -55,9 +55,20 @@ impl Resources {
         ).bind(actor).bind(at).bind(id).bind(limit).fetch_all(&self.0).await?;
         Ok(Page::from_rows(
             rows,
-            |(paid, version_id, title, description, author, remaining, oldest_seconds, at)| {
+            |(
+                covered,
+                paid,
+                version_id,
+                title,
+                description,
+                author,
+                remaining,
+                oldest_seconds,
+                at,
+            )| {
                 (
                     ReviewItem {
+                        covered,
                         paid,
                         version_id,
                         title,

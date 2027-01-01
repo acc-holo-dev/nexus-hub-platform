@@ -10,6 +10,7 @@
   <section class="resource-version">
     <h2>{{ resource.title }}</h2>
     <p>Автор @{{ resource.author }}</p>
+    {% if resource.covered %}<img class="review-cover" src="/covers/{{ resource.version_id }}" alt="Обложка на проверке" loading="lazy">{% endif %}
     <p class="bio">{{ resource.description }}</p>
     <p>Проверена только структура ZIP. В режиме local-structural антивирусная проверка не выполняется. В режиме required используется ClamAV. Используйте изолированную среду для просмотра. Не запускайте содержимое архива.</p>
     <p><a href="/admin/moderation/{{ resource.version_id }}/archive">Скачать ZIP для проверки</a></p>
