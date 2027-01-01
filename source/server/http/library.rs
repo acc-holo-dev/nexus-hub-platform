@@ -23,7 +23,7 @@ pub async fn library(State(app): State<App>, headers: HeaderMap) -> Result<Respo
     Ok(view::render(
         StatusCode::OK,
         Library {
-            shell: super::member_shell(&app, &user, "cabinet").await?,
+            shell: super::member_shell(&app, &user, "library").await?,
             items,
         },
     ))

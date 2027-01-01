@@ -1,11 +1,15 @@
 <section aria-labelledby="latest">
-  <div class="row"><h2 id="latest">Новые публикации</h2><a href="/market">Весь каталог</a></div>
+  <div class="row"><h2 id="latest">Новые публикации</h2><a href="/market">Весь каталог <span aria-hidden="true">→</span></a></div>
+  <div class="feed">
   {% for resource in latest %}
-    <article class="resource-version">
-      <h3><a href="/resources/{{ resource.id }}">{{ resource.title }}</a></h3>
-      <p class="bio">{{ resource.description }}</p>
-    </article>
+    <a class="release" href="/resources/{{ resource.id }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg>
+      <div><h3>{{ resource.title }}</h3><p>{{ resource.description }}</p></div>
+      <span>Бесплатно</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </a>
   {% else %}
     <p class="empty">В каталоге пока нет опубликованных ресурсов.</p>
   {% endfor %}
+  </div>
 </section>
