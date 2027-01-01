@@ -1,0 +1,33 @@
+{% extends "layouts/base.html" %}
+{% block title %}Мои заказы · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio buyer">
+  <div class="row"><div><h1>Мои заказы</h1><p class="muted">История покупок, лицензий и возвратов MTA.</p></div><a class="button" href="/market/mock">Тестовые покупки</a></div>
+  {% include "partials/buyer_nav.html" %}
+  <div class="studio-metrics">
+    <div><small>Всего заказов</small><strong>{{ stats.orders }}</strong></div>
+    <div><small>Подтверждённые покупки Mock</small><strong>{{ stats.paid / 100 }} ₽{% if stats.paid % 100 != 0 %} {{ stats.paid % 100 }} коп.{% endif %}</strong></div>
+    <div><small>Возвращено Mock</small><strong>{{ stats.refunded / 100 }} ₽{% if stats.refunded % 100 != 0 %} {{ stats.refunded % 100 }} коп.{% endif %}</strong></div>
+    <div><small>Открытые споры</small><strong>{{ stats.open_cases }}</strong></div>
+  </div>
+  <p class="buyer-notice"><strong>Тестовый режим Mock.</strong> Суммы отражают подтверждённые тестовые операции, а не реальные деньги или пополняемый баланс.</p>
+  <section class="about studio-panel">
+    <div class="row"><h2>История заказов</h2><span class="muted">Сначала новые</span></div>
+    {% if items.items.is_empty() %}<p class="empty">Заказов пока нет.</p>{% else %}
+    <div class="order-table">
+      <div class="order-columns order-table-head"><span>Ресурс / заказ</span><span>Оплата</span><span>Лицензия</span><span>Сумма</span><span></span></div>
+      {% for item in items.items %}
+        <article class="order-columns" data-order="{{ item.id }}">
+          <div><a class="studio-title" href="/cabinet/orders/{{ item.id }}">{{ item.title }}</a><small>№ {{ item.short_id() }} · {{ item.date }} UTC{% if item.label != "" %} · {{ item.label }}{% endif %}</small></div>
+          <div><span class="status-chip" data-state="{{ item.state }}">{{ item.status() }}</span>{% if item.refunded>0 %}<small>Возвращено {{ item.refunded / 100 }} ₽{% if item.refunded % 100 != 0 %} {{ item.refunded % 100 }} коп.{% endif %}</small>{% endif %}{% if item.open_cases>0 %}<small>Открытых споров: {{ item.open_cases }}</small>{% endif %}</div>
+          <span class="status-chip" data-state="{% if item.available %}published{% else %}revoked{% endif %}">{{ item.access() }}</span>
+          <strong>{{ item.amount / 100 }} ₽</strong>
+          <a class="studio-manage" href="/cabinet/orders/{{ item.id }}">Подробнее →</a>
+        </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% let list = items %}{% include "partials/pagination.html" %}
+  </section>
+</div>
+{% endblock %}

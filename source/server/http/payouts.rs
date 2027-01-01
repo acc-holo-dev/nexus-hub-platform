@@ -47,7 +47,7 @@ pub async fn page(State(app): State<App>, headers: HeaderMap) -> Result<Response
     Ok(view::render(
         StatusCode::OK,
         Page {
-            shell: member_shell(&app, &user, "cabinet").await?,
+            shell: member_shell(&app, &user, "payouts").await?,
             csrf: token.csrf(),
             target,
             items,
@@ -151,7 +151,7 @@ pub async fn pay(
         return Ok(view::render(
             StatusCode::OK,
             Confirm {
-                shell: member_shell(&app, &user, "cabinet").await?,
+                shell: member_shell(&app, &user, "payouts").await?,
                 csrf: f.csrf,
                 id,
                 recipient,

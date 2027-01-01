@@ -1,0 +1,5 @@
+<div class="buyer-tabs" role="navigation" aria-label="Финансовый раздел">
+  <a href="/cabinet/library" {% if shell.section == "library" %}aria-current="page"{% endif %}>Библиотека</a>
+  <a href="/cabinet/orders" {% if shell.section == "orders" %}aria-current="page"{% endif %}>Мои заказы</a>
+  <a href="/cabinet/payouts" {% if shell.section == "payouts" %}aria-current="page"{% endif %}>Выплаты автора</a>
+</div>

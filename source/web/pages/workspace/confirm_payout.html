@@ -1,12 +1,18 @@
 {% extends "layouts/base.html" %}
 {% block title %}Подтверждение выплаты Mock{% endblock %}
 {% block content %}
+<div class="catalog studio buyer">
+<a class="back" href="/cabinet/payouts">← Выплаты автора</a>
 <h1>Подтверждение выплаты Mock</h1>
-<p>Заказ {{ order }} · получатель {{ recipient }} · {{ amount }} коп. Без комиссии за перевод.</p>
+{% include "partials/buyer_nav.html" %}
+<section class="about studio-panel"><h2>Тестовый перевод</h2>
+<dl class="buyer-facts"><div><dt>Заказ</dt><dd>{{ order }}</dd></div><div><dt>Получатель</dt><dd>{{ recipient }}</dd></div><div><dt>Сумма</dt><dd>{{ amount }} коп.</dd></div><div><dt>Комиссия перевода</dt><dd>0</dd></div></dl>
 <form method="post" action="/cabinet/payouts">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <input type="hidden" name="ticket" value="{{ id }}">
 <label>Пароль аккаунта <input type="password" name="password" required autocomplete="current-password"></label>
 <button>Подтвердить тестовый перевод</button>
 </form>
+</section>
+</div>
 {% endblock %}

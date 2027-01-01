@@ -1,22 +1,27 @@
 {% extends "layouts/base.html" %}
 {% block title %}Тестовые покупки · NEXUS HUB{% endblock %}
 {% block content %}
-  <h1>Тестовые покупки MTA</h1>
-  <a href="/cabinet/payouts">Выплаты Mock</a>
-  <p>Mock · без списания денег. <a href="/cabinet/library">Моя библиотека</a></p>
-  {% if items.is_empty() %}<p>Доступных предложений пока нет.</p>{% endif %}
+<div class="catalog studio buyer">
+  <div class="row"><div><h1>Тестовые покупки MTA</h1><p class="muted">Платные предложения в изолированном контуре Mock.</p></div><a class="button" href="/cabinet/library">Моя библиотека</a></div>
+  {% include "partials/buyer_nav.html" %}
+  <p class="buyer-notice"><strong>Mock · без списания денег.</strong> Каждая покупка относится только к выбранной версии.</p>
+  <div class="offer-grid">
+  {% if items.is_empty() %}<section class="about"><p>Доступных предложений пока нет. <a href="/market/mock">Все предложения</a></p></section>{% endif %}
   {% for (offer,key) in items %}
-  <article class="resource-version">
-    <h2>{{ offer.title }}</h2>
-    <p class="bio">Версия {{ offer.id }} · комиссия площадки {{ bps / 10 }} руб. {{ bps % 10 * 10 }} коп. входит в цену.</p>
+  <article class="about">
+    <h2>{{ offer.title }}</h2><strong class="offer-price">1 000 ₽</strong>
+    <p class="muted">Комиссия площадки {{ bps / 10 }} руб. {{ bps % 10 * 10 }} коп. входит в цену.</p>
+    <details class="buyer-detail"><summary>Идентификатор версии</summary><p class="bio">{{ offer.id }}</p></details>
     <form method="post" action="/checkout">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="client_key" value="{{ key }}">
       <input type="hidden" name="version" value="{{ offer.id }}">
       <input type="hidden" name="bps" value="{{ bps }}">
-      <label><input type="checkbox" name="accept" value="{{ license }}" required> Принимаю условия · {{ license }}</label>
+      <label class="inline"><input type="checkbox" name="accept" value="{{ license }}" required> Принимаю условия · {{ license }}</label>
       <button>Купить через Mock за 1 000 ₽</button>
     </form>
   </article>
   {% endfor %}
+  </div>
+</div>
 {% endblock %}

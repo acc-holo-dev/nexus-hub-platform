@@ -7,11 +7,15 @@ use crate::{
 use askama::Template;
 use axum::{
     Form,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
-use nexus_market::commerce::{self, LICENSE};
+use nexus_foundation::{Page, Pagination};
+use nexus_market::commerce::{
+    self, LICENSE,
+    buyer::{self, BuyerOrder, Refund},
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -25,9 +29,18 @@ struct Offers {
     license: &'static str,
 }
 
-pub async fn offers(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+#[derive(Deserialize)]
+pub struct OfferQuery {
+    version: Option<Uuid>,
+}
+
+pub async fn offers(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<OfferQuery>,
+) -> Result<Response, AppError> {
     let (token, user) = authenticate(&app, &headers).await?;
-    let items = commerce::offers(&app.pool, user.account_id())
+    let items = commerce::offers(&app.pool, user.account_id(), query.version)
         .await?
         .into_iter()
         .map(|offer| (offer, Uuid::now_v7()))
@@ -91,10 +104,13 @@ pub async fn buy(
             Receipt {
                 csrf: String::new(),
                 key: Uuid::now_v7(),
-                claims: vec![],
-                shell: member_shell(&app, &user, "market").await?,
-                order,
-                result: None,
+                claims: Page {
+                    items: vec![],
+                    next: None,
+                },
+                shell: member_shell(&app, &user, "orders").await?,
+                order: buyer::order(&app.pool, user.account_id(), id).await?,
+                timeout: true,
             },
         ));
     }
@@ -111,35 +127,30 @@ pub async fn buy(
 struct Receipt {
     csrf: String,
     key: Uuid,
-    claims: Vec<(Uuid, i64, String)>,
+    claims: Page<Refund>,
     shell: Shell,
-    order: commerce::Order,
-    result: Option<(Uuid, bool)>,
+    order: BuyerOrder,
+    timeout: bool,
 }
 
 pub async fn order(
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
+    Query(page): Query<Pagination>,
 ) -> Result<Response, AppError> {
     let (token, user) = authenticate(&app, &headers).await?;
-    let order = commerce::owned(&app.pool, user.account_id(), id).await?;
-    let result = Mock::lookup(&app.pool, &order).await?;
-    let claims = sqlx::query_as(
-        "SELECT id,amount,state FROM market.refunds WHERE order_id=$1 ORDER BY created_at",
-    )
-    .bind(id)
-    .fetch_all(&app.pool)
-    .await?;
+    let order = buyer::order(&app.pool, user.account_id(), id).await?;
+    let claims = buyer::refunds(&app.pool, user.account_id(), id, page).await?;
     Ok(view::render(
         StatusCode::OK,
         Receipt {
             csrf: token.csrf(),
             key: Uuid::now_v7(),
             claims,
-            shell: member_shell(&app, &user, "market").await?,
+            shell: member_shell(&app, &user, "orders").await?,
             order,
-            result,
+            timeout: false,
         },
     ))
 }

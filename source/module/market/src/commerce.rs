@@ -1,3 +1,4 @@
+pub mod buyer;
 pub mod entitlements;
 use crate::resources::Error;
 use nexus_foundation::money::Rub;
@@ -13,13 +14,26 @@ pub struct Offer {
     pub title: String,
 }
 
-pub async fn offers(pool: &PgPool, buyer: Uuid) -> Result<Vec<Offer>, Error> {
-    Ok(sqlx::query_as("SELECT v.id,p.title FROM market.versions v JOIN market.products p ON p.id=v.product_id
- JOIN people.accounts a ON a.id=p.owner_id WHERE v.state='offered' AND v.delivery='entitled'
+// Один фильтр витрины и ссылки на актуальную версию в библиотеке.
+pub(super) const OFFER_RULE: &str = "v.state='offered' AND v.delivery='entitled'
  AND NOT EXISTS (SELECT FROM market.antivirus_events e WHERE e.sha256=v.sha256 AND e.verdict='found'
  AND NOT EXISTS (SELECT FROM market.antivirus_reviews WHERE detection=e.event_id))
- AND p.owner_id<>$1 AND a.status='active' AND p.game='mta' ORDER BY v.published_at DESC,v.id DESC LIMIT 50")
-.bind(buyer).fetch_all(pool).await?)
+ AND p.owner_id<>$1 AND a.status='active' AND a.email_verified_at IS NOT NULL AND p.game='mta'";
+
+pub async fn offers(
+    pool: &PgPool,
+    buyer: Uuid,
+    version: Option<Uuid>,
+) -> Result<Vec<Offer>, Error> {
+    Ok(sqlx::query_as(&format!(
+        "SELECT v.id,p.title FROM market.versions v JOIN market.products p ON p.id=v.product_id
+ JOIN people.accounts a ON a.id=p.owner_id WHERE ({OFFER_RULE}) AND ($2::uuid IS NULL OR v.id=$2)
+ ORDER BY v.published_at DESC,v.id DESC LIMIT 50"
+    ))
+    .bind(buyer)
+    .bind(version)
+    .fetch_all(pool)
+    .await?)
 }
 
 #[derive(sqlx::FromRow)]

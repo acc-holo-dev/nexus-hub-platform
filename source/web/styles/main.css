@@ -270,3 +270,39 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
   .studio-columns > :first-child { grid-column:1/-1; }
   .studio .studio-form { grid-template-columns:1fr; }
 }
+
+/* Кабинет покупателя: общие токены студии, обычные ссылки и формы. */
+.buyer-tabs { display:flex; flex-wrap:wrap; gap:1.35rem; border-bottom:1px solid var(--edge); margin:1.1rem 0 1.4rem; }
+.buyer-tabs a { text-decoration:none; padding:.55rem .1rem .75rem; color:var(--muted); font-weight:600; border-bottom:2px solid transparent; }
+.buyer-tabs a[aria-current] { color:var(--link); border-color:var(--link); }
+.buyer-notice { color:var(--muted); font-size:.86rem; padding:.8rem 1rem; border:1px solid var(--edge); background:var(--surface); border-radius:.6rem; margin:1rem 0; }
+.buyer-notice strong { color:var(--ink); }
+.library-item { display:grid; grid-template-columns:3rem minmax(0,1fr) auto; gap:1rem; padding:1.15rem 0; border-top:1px solid var(--edge); align-items:start; }
+.library-icon { width:3rem; height:3rem; display:grid; place-items:center; background:var(--active); color:var(--link); border-radius:.6rem; }
+.library-icon svg { width:1.7rem; }
+.library-info h3 { margin:.12rem 0 .45rem; font-size:1.05rem; }
+.library-info p,.library-info .actions { margin:.45rem 0; font-size:.86rem; }
+.library-actions { display:grid; justify-items:end; gap:.65rem; }
+.library-actions > a:last-child { font-size:.85rem; }
+.buyer-detail { margin-top:.8rem; font-size:.85rem; }
+.buyer-detail p { margin:.4rem 0; overflow-wrap:anywhere; }
+.buyer-detail summary { cursor:pointer; font-weight:550; color:var(--link); }
+.order-columns { display:grid; grid-template-columns:minmax(8rem,1.6fr) minmax(8rem,1.25fr) minmax(7rem,1fr) minmax(3.5rem,.6fr) auto; gap:.7rem; align-items:center; border-top:1px solid var(--edge); padding:1rem 0; font-size:.92rem; }
+.order-columns small { display:block; font-size:.77rem; color:var(--muted); margin-top:.3rem; }
+.order-table-head { font-size:.78rem; color:var(--muted); padding:.55rem 0; }
+.status-chip[data-state=paid] { color:var(--link); background:var(--active); }
+.status-chip[data-state=processing],.status-chip[data-state=review],.status-chip[data-state=bank],.status-chip[data-state=unknown] { color:var(--focus); }
+.buyer-facts { margin:.4rem 0; font-size:.9rem; }
+.buyer-facts div { display:flex; justify-content:space-between; align-items:start; gap:1rem; padding:.65rem 0; border-bottom:1px solid var(--edge); }
+.buyer-facts dt { color:var(--muted); }
+.buyer-facts dd { margin:0; text-align:right; min-width:0; overflow-wrap:anywhere; }
+.buyer-subheading { margin-top:1.2rem; }
+.offer-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:1rem; align-items:start; }
+.offer-price { font-size:1.55rem; }
+@media(max-width:70rem) { .order-columns { grid-template-columns:1fr 1fr; } .order-table-head { display:none; } .order-columns > :first-child { grid-column:1/-1; } }
+@media(max-width:46rem) { .library-item { grid-template-columns:2.5rem minmax(0,1fr); gap:.7rem; } .library-icon { width:2.5rem;height:2.5rem; } .library-actions { grid-column:2; justify-items:start; } .buyer-tabs { gap:.8rem; font-size:.85rem; } }
+@media(max-width:70rem) {
+  .order-columns { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .order-columns > * { min-width:0;max-width:100%; }
+  .order-columns .studio-manage { white-space:normal; }
+}

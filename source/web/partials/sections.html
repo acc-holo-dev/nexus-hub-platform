@@ -8,6 +8,7 @@
     <a href="/profile/{{ name }}" {% if shell.section == "own-profile" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Мой профиль</a>
     {% if shell.library %}
     <a href="/cabinet/library" {% if shell.section == "library" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l5 15"/></svg>Библиотека</a>
+    <a href="/cabinet/orders" {% if shell.section == "orders" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></svg>Мои заказы</a>
     {% endif %}
     <a href="/author/resources" {% if shell.section == "workshop" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7V5a1 1 0 0 1 1-1h6l3 3h9a1 1 0 0 1 1 1v11H2zM2 10h20"/></svg>Мои ресурсы</a>
     {% if shell.moderator %}
