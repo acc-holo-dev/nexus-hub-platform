@@ -131,9 +131,62 @@ pub async fn resolve(
     if prior.as_deref() == Some(action) && !(action == "reconcile" && state == "review") {
         return Ok(Redirect::to("/admin/disputes"));
     }
+    if matches!(action, "compensate" | "dismiss") {
+        if mode != "normal" || state != "review" || !transferred {
+            return Err(AppError::RefundConflict);
+        }
+        sqlx::query("SELECT account_id FROM ops.finance_owners WHERE account_id=$1 FOR SHARE")
+            .bind(actor)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        sqlx::query(
+            "SELECT id FROM money.payouts WHERE order_id=$1 AND state='paid'
+            AND NOT EXISTS(SELECT FROM mock.refunds WHERE id=$2) FOR SHARE",
+        )
+        .bind(order)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::RefundConflict)?;
+        nexus_money::finance::payouts::ensure_consistent(&mut tx)
+            .await
+            .map_err(|_| AppError::RefundConflict)?;
+    }
     let mut journal = None;
     let mut fee = None;
     let next = match (state.as_str(), action) {
+        ("review", "dismiss") if prior.as_deref() != Some("bank_paid") => "rejected",
+        ("review", "compensate") => {
+            let channel = if prior.as_deref() == Some("bank_paid") {
+                "bank"
+            } else {
+                "refund"
+            };
+            sqlx::query("INSERT INTO mock.refunds(id,receipt,amount,channel) VALUES($1,$2,$3,$4)")
+                .bind(id)
+                .bind(receipt)
+                .bind(amount)
+                .bind(channel)
+                .execute(&mut *tx)
+                .await?;
+            journal = Some(
+                nexus_money::finance::refund::compensate(&mut tx, id, amount)
+                    .await
+                    .map_err(|_| AppError::Store)?,
+            );
+            fee = Some(0);
+            let paid: i64 = sqlx::query_scalar(
+                "SELECT coalesce(paid,0) FROM market.refund_totals WHERE order_id=$1",
+            )
+            .bind(order)
+            .fetch_one(&mut *tx)
+            .await?;
+            if paid + amount == total {
+                sqlx::query("UPDATE market.entitlements SET revoked_at=now() WHERE order_id=$1 AND revoked_at IS NULL").bind(order).execute(&mut *tx).await?;
+            }
+            "paid"
+        }
         ("disputed", "reject") | ("bank", "bank_denied") => "rejected",
         ("disputed", "bank_open") => "bank",
         ("disputed", "approve" | "timeout") | ("bank", "bank_paid") if transferred => "review",
@@ -233,7 +286,11 @@ pub async fn queue(
     if !allowed {
         return Err(AppError::NotFound);
     }
-    let items=sqlx::query_as("SELECT r.id,o.title,r.amount,r.reason,r.state FROM market.refunds r JOIN market.orders o ON o.id=r.order_id
+    let items=sqlx::query_as("SELECT r.id,o.title,r.amount,r.reason,
+ CASE WHEN r.state='review' AND EXISTS(SELECT FROM money.payouts p WHERE p.order_id=r.order_id AND p.state='paid')
+ AND EXISTS(SELECT FROM ops.finance_owners WHERE account_id=$1) THEN
+ CASE WHEN r.decision='bank_paid' THEN 'bank_after' ELSE 'after' END ELSE r.state END
+ FROM market.refunds r JOIN market.orders o ON o.id=r.order_id
  JOIN ops.refund_reviewers a ON a.account_id=$1 WHERE $1 NOT IN (o.buyer,o.seller) AND r.state NOT IN ('paid','rejected') ORDER BY r.created_at,r.id")
  .bind(actor).fetch_all(&app.pool).await?;
     Ok(crate::view::render(

@@ -78,3 +78,34 @@ fn split_minor_units() {
     assert_eq!((parts, 5 - parts, 5), (full, 5 - full, 5));
     assert_eq!(parts, 1);
 }
+
+// Mock финансирует возврат отдельно: долг площадки провайдеру, без списания у продавца.
+pub async fn compensate(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    value: i64,
+) -> Result<Uuid, Error> {
+    let expense =
+        super::settlement::account(tx, "platform", Uuid::nil(), "compensation", "debit").await?;
+    let due =
+        super::settlement::account(tx, "platform", Uuid::nil(), "provider_due", "credit").await?;
+    let amount = Rub::from_minor(value, "RUB").map_err(|_| Error::Invalid)?;
+    post(
+        tx,
+        &format!("compensate/{id}"),
+        Effect::Compensation,
+        &[
+            Line {
+                account: expense,
+                side: Side::Debit,
+                amount,
+            },
+            Line {
+                account: due,
+                side: Side::Credit,
+                amount,
+            },
+        ],
+    )
+    .await
+}

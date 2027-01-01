@@ -162,6 +162,22 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let origin = format!("http://{authority}");
     let resources = Resources::new(pool.clone());
     let (stop_scan, stop) = tokio::sync::watch::channel(false);
+    let recovery = mock.is_some().then(|| {
+        let db = pool.clone();
+        let mut done = stop.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = done.changed() => break,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {
+                        if flows::complete_order::pending(&db, true).await.is_err() {
+                            eprintln!("Mock: сверка заказов временно недоступна");
+                        }
+                    }
+                }
+            }
+        })
+    });
     let catalog = tokio::spawn(antivirus::catalog(
         resources.clone(),
         storage.clone(),
@@ -187,6 +203,9 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .with_graceful_shutdown(shutdown())
     .await;
     let _ = stop_scan.send(true);
+    if let Some(task) = recovery {
+        task.await?;
+    }
     let worker_result = worker.await;
     let catalog_result = catalog.await;
     let transfer_result = storage.drain_transfers().await;

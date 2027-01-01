@@ -58,15 +58,7 @@ pub async fn reserve(
     session: Uuid,
     outcome: &str,
 ) -> Result<(), Error> {
-    if sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT FROM money.reconciliation WHERE NOT matched)",
-    )
-    .fetch_one(&mut **tx)
-    .await?
-        || !super::ledger::discrepancies(tx).await?.is_empty()
-    {
-        return Err(Error::Conflict);
-    }
+    ensure_consistent(tx).await?;
     // Одна блокировка с возвратами. Остаток читается отдельным запросом после ожидания.
     let order: Uuid = sqlx::query_scalar(
         "SELECT s.order_id FROM market.settlements s JOIN money.payouts p USING(order_id)
@@ -99,5 +91,61 @@ pub async fn reserve(
         .bind(outcome)
         .execute(&mut **tx)
         .await?;
+    Ok(())
+}
+
+// Отдельный перевод только на прежние, всё ещё действующие реквизиты.
+pub async fn correct(
+    tx: &mut Transaction<'_, Postgres>,
+    order: Uuid,
+    actor: Uuid,
+    expected: i64,
+    reason: &str,
+) -> Result<(), Error> {
+    sqlx::query(
+        "SELECT s.order_id FROM market.settlements s JOIN market.orders o ON o.id=s.order_id
+        WHERE s.order_id=$1 AND $2 NOT IN (o.buyer,o.seller) FOR UPDATE OF s",
+    )
+    .bind(order)
+    .bind(actor)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(Error::Conflict)?;
+    let (seller,destination,value):(Uuid,Uuid,i64)=sqlx::query_as(
+        "SELECT p.seller,p.destination,f.outstanding FROM money.payout_shortfalls f
+         JOIN money.payouts p USING(order_id) JOIN money.destinations d ON d.id=p.destination AND d.seller=p.seller
+         JOIN market.orders o ON o.id=f.order_id AND o.seller=p.seller
+         WHERE f.order_id=$1 AND p.state='paid' AND f.outstanding=$2 AND p.completed IS NOT NULL
+         AND d.current_version AND d.usable_at<=now() FOR SHARE OF d,p")
+        .bind(order).bind(expected).fetch_optional(&mut **tx).await?.ok_or(Error::Conflict)?;
+    ensure_consistent(tx).await?;
+    let id = Uuid::now_v7();
+    let released = movement(tx, id, seller, value, Effect::Release).await?;
+    let reserved = movement(tx, id, seller, value, Effect::Reserve).await?;
+    let completed = movement(tx, id, seller, value, Effect::Transfer).await?;
+    sqlx::query("INSERT INTO mock.transfers VALUES($1,$2,$3,$4,'RUB','paid')")
+        .bind(id)
+        .bind(order)
+        .bind(destination)
+        .bind(value)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT INTO money.corrections(order_id,id,actor,destination,reason,amount,released,reserved,completed)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+        .bind(order).bind(id).bind(actor).bind(destination).bind(reason).bind(value)
+        .bind(released).bind(reserved).bind(completed).execute(&mut **tx).await?;
+    Ok(())
+}
+
+pub async fn ensure_consistent(tx: &mut Transaction<'_, Postgres>) -> Result<(), Error> {
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM money.reconciliation WHERE NOT matched) OR EXISTS(SELECT FROM money.seller_mismatches)",
+    )
+    .fetch_one(&mut **tx)
+    .await?
+        || !super::ledger::discrepancies(tx).await?.is_empty()
+    {
+        return Err(Error::Conflict);
+    }
     Ok(())
 }
