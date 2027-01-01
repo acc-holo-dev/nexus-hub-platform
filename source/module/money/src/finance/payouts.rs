@@ -58,6 +58,15 @@ pub async fn reserve(
     session: Uuid,
     outcome: &str,
 ) -> Result<(), Error> {
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT FROM money.reconciliation WHERE NOT matched)",
+    )
+    .fetch_one(&mut **tx)
+    .await?
+        || !super::ledger::discrepancies(tx).await?.is_empty()
+    {
+        return Err(Error::Conflict);
+    }
     // Одна блокировка с возвратами. Остаток читается отдельным запросом после ожидания.
     let order: Uuid = sqlx::query_scalar(
         "SELECT s.order_id FROM market.settlements s JOIN money.payouts p USING(order_id)

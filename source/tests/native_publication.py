@@ -556,5 +556,10 @@ def main():
 
 if __name__ == "__main__":
     main()
-    subprocess.run([sys.executable, str(Path(__file__).with_name("native_checkout.py")), sys.argv[1]], check=True)
-    subprocess.run([sys.executable, str(Path(__file__).with_name("native_payout.py")), sys.argv[1]], check=True)
+    launcher = ["cmd.exe", "/d", "/c", "startup.cmd"] if WINDOWS else ["./startup.sh"]
+    demo = launcher + ["finance-demo", sys.argv[1]]
+    refused = subprocess.run(demo, cwd=ROOT, env=dict(os.environ, NEXUS_DATABASE_URL="ordinary"),
+                             capture_output=True, timeout=15)
+    if not refused.returncode or b"Only disposable" not in refused.stderr:
+        raise RuntimeError("Demo must reject external databases")
+    subprocess.run(demo, cwd=ROOT, check=True)

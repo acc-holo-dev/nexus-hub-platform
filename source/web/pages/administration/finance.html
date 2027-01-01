@@ -1,0 +1,15 @@
+{% extends "layouts/base.html" %}
+{% block title %}Сверка Mock · NEXUS HUB{% endblock %}
+{% block content %}
+<h1>Сверка Mock</h1>
+<p>Режим {{ mode }} · операций {{ total }}</p>
+<p>Расхождения реестра — {{ errors }}</p>
+<p>Расхождения остатков — {{ balances }}</p>
+<p>Ожидают сверки — {{ review }}</p>
+<p>Расчёты с провайдером — {{ net }} коп.</p>
+<p>Обязательства перед авторами — {{ held }} коп.</p>
+<form method="post" action="/admin/finance/export">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button>Скачать обезличенный CSV</button>
+</form>
+{% endblock %}

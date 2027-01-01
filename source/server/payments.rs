@@ -15,6 +15,7 @@ enum Outcome {
     Success,
     Decline,
     Timeout,
+    Offline,
 }
 
 impl Mock {
@@ -36,6 +37,7 @@ impl Mock {
             .ok_or("Invalid NEXUS_MOCK_BPS")?;
         let outcome = match setting("NEXUS_MOCK_OUTCOME", "success")?.as_str() {
             "success" => Outcome::Success,
+            "offline" => Outcome::Offline,
             "decline" => Outcome::Decline,
             "timeout" => Outcome::Timeout,
             _ => return Err("Invalid NEXUS_MOCK_OUTCOME"),
@@ -45,6 +47,9 @@ impl Mock {
 
     // Отдельная фиксация после COMMIT заказа. Таймаут теряет ответ, но не запись.
     pub async fn submit(self, pool: &PgPool, order: &Order) -> Result<bool, AppError> {
+        if matches!(self.outcome, Outcome::Offline) {
+            return Err(AppError::Store);
+        }
         let inserted=sqlx::query("WITH receipt AS (
  INSERT INTO mock.receipts(order_key,id,amount,currency,confirmed) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(order_key) DO NOTHING RETURNING *)
