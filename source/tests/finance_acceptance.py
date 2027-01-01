@@ -86,7 +86,8 @@ def run_suite(binaries):
         raise SystemExit("Pass PostgreSQL bin directory")
     subprocess.run(["cargo", "build", "--locked"], cwd=Path(__file__).resolve().parents[1], check=True)
     cases = {"native_checkout.py": ("PASS Mock checkout", "PASS Mock refunds", "PASS webhook replay"),
-             "native_payout.py": ("PASS A+B", "PASS cold restore", "PASS owner report", "PASS destination delay")}
+             "native_payout.py": ("PASS A+B", "PASS cold restore", "PASS owner report", "PASS destination delay",
+                                  "PASS partial dispute hold")}
     if not cases:
         raise SystemExit("No finance scenarios")
     for name, markers in cases.items():
