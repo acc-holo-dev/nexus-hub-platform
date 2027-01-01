@@ -20,8 +20,17 @@ pub struct Home {
 pub struct Shell {
     pub username: Option<String>,
     pub moderator: bool,
+    pub admin_owner: bool,
+    pub refund_reviewer: bool,
+    pub finance_owner: bool,
     pub library: bool,
     pub section: &'static str,
+}
+
+impl Shell {
+    pub fn administration(&self) -> bool {
+        self.admin_owner || self.moderator || self.refund_reviewer || self.finance_owner
+    }
 }
 
 pub struct SubmittedProfile {
@@ -181,6 +190,8 @@ pub enum AppError {
     RefundConflict,
     CheckoutConflict,
     PublicationConflict,
+    AdminConflict,
+    AdminUnknown,
     Quota,
     Archive,
     PaymentUnknown,
@@ -271,6 +282,14 @@ impl IntoResponse for AppError {
             Self::CheckoutConflict => (
                 StatusCode::CONFLICT,
                 "Предложение изменилось или ключ уже использован с другими условиями. Откройте каталог заново.",
+            ),
+            Self::AdminUnknown => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Проверьте карточку аккаунта и журнал перед повтором. Запись могла сохраниться.",
+            ),
+            Self::AdminConflict => (
+                StatusCode::CONFLICT,
+                "Права уже изменились. Откройте актуальную карточку аккаунта.",
             ),
             Self::PublicationConflict => (
                 StatusCode::CONFLICT,

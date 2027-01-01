@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod ledger;
 pub mod payouts;
 pub mod reconcile;

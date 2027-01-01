@@ -11,7 +11,7 @@ use nexus_people::identity::Identity;
 use sqlx::PgPool;
 
 use crate::{
-    http::{accounts, profile, resources},
+    http::{accounts, admin, profile, resources},
     mailbox::Mailbox,
     storage::{MAX_ARCHIVE, Storage},
     view,
@@ -56,6 +56,7 @@ pub fn router(app: App, authority: String) -> Router {
                 post(crate::http::payouts::destination),
             )
             .route("/admin/finance", get(crate::http::finance::page))
+            .route("/admin/payouts", get(admin::payouts))
             .route(
                 "/admin/finance/correct",
                 post(crate::http::finance::correct),
@@ -115,6 +116,13 @@ pub fn router(app: App, authority: String) -> Router {
             )),
         )
         .route("/author/versions/{id}/revoke", post(resources::revoke))
+        .route("/admin", get(admin::overview))
+        .route("/admin/accounts", get(admin::accounts))
+        .route(
+            "/admin/accounts/{id}",
+            get(admin::account).post(admin::change),
+        )
+        .route("/admin/audit", get(admin::audit))
         .route("/admin/moderation", get(resources::queue))
         .route(
             "/admin/moderation/{id}/archive",

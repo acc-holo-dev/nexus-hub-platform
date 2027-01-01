@@ -306,3 +306,27 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
   .order-columns > * { min-width:0;max-width:100%; }
   .order-columns .studio-manage { white-space:normal; }
 }
+
+/* Управление поверх общих компонентов. */
+.admin-board { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:1rem; align-items:start; }
+.admin-link { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:1rem 0; border-top:1px solid var(--edge); text-decoration:none; }
+.admin-link strong { color:var(--ink); }
+.admin-link:hover strong { color:var(--link); }
+.admin-link small,.admin-account-row small,.admin-event small { display:block; font-size:.8rem; color:var(--muted); margin-top:.3rem; }
+.admin-permissions { padding-inline-start:1.2rem; }
+.admin-permissions li { padding-block:.3rem; }
+.admin-account-row { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) minmax(0,1.2fr) minmax(0,.8fr); gap:.9rem; align-items:center; border-top:1px solid var(--edge); padding:1rem 0; font-size:.91rem; }
+.admin-account-row>* { min-width:0; overflow-wrap:anywhere; }
+.admin-table-head { font-size:.78rem; color:var(--muted); padding:.55rem 0; }
+.admin-roles { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem; }
+.admin-search { display:flex; align-items:end; flex-wrap:wrap; max-width:none; gap:.65rem; margin-top:0; }
+.admin-search label { flex:1 1 13rem; }
+.admin-role-form + .admin-role-form { border-top:1px solid var(--edge); padding-top:1.1rem; }
+.admin-role-form h3 { margin:0; font-size:1rem; }
+.admin-secondary { background:var(--surface); color:var(--ink); border:1px solid var(--border); }
+.admin-event { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,.85fr) minmax(0,1.2fr); gap:1rem; padding:1rem 0; border-top:1px solid var(--edge); overflow-wrap:anywhere; font-size:.9rem; }
+.admin-event strong { display:block; margin-top:.3rem; }
+.admin .about { min-width:0; overflow-wrap:anywhere; }
+.admin .resource-version form { max-width:none; }
+@media(max-width:70rem) { .admin-board {grid-template-columns:1fr;} .admin-account-row {grid-template-columns:repeat(2,minmax(0,1fr));} .admin-table-head {display:none;} }
+@media(max-width:46rem) { .admin-event {grid-template-columns:minmax(0,1fr);gap:.5rem;} .admin-account-row {gap:.6rem;} }

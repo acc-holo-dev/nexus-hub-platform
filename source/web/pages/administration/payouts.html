@@ -1,0 +1,21 @@
+{% extends "layouts/base.html" %}
+{% block title %}Контроль выплат Mock · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio admin">
+  <div class="row"><h1>Контроль выплат Mock</h1><a class="button" href="/admin/finance">Открыть сверку</a></div>
+  {% include "partials/admin_nav.html" %}
+  <section class="about studio-panel">
+    <div class="admin-account-row admin-table-head"><span>Ресурс / автор</span><span>Статус</span><span>Сумма</span><span>Заказ</span></div>
+    {% for payout in items.items %}
+    <article class="admin-account-row" data-payout="{{ payout.id }}">
+      <div><strong>{{ payout.title }}</strong><small>@{{ payout.seller }} · срок подтверждения {{ payout.date }} UTC</small></div>
+      <span class="status-chip" data-state="{{ payout.state }}">{{ payout.status() }}</span>
+      <strong>{{ payout.amount / 100 }} ₽{% if payout.amount % 100 != 0 %} {{ payout.amount % 100 }} коп.{% endif %}</strong>
+      <small>{{ payout.order_id }}</small>
+    </article>
+    {% endfor %}
+    {% if items.items.is_empty() %}<p class="empty">Заявок на перевод пока нет.</p>{% endif %}
+    {% let list = items %}{% include "partials/pagination.html" %}
+  </section>
+</div>
+{% endblock %}

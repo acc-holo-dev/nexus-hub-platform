@@ -1,0 +1,32 @@
+{% extends "layouts/base.html" %}
+{% block title %}Пользователи · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio admin">
+  <h1>Пользователи</h1>
+  {% include "partials/admin_nav.html" %}
+  <section class="about studio-panel">
+    <form class="admin-search" method="get" action="/admin/accounts">
+      <label>Логин<input type="search" name="q" value="{{ query }}" maxlength="24" placeholder="Например, username"></label>
+      <button>Найти</button>
+      {% if query != "" %}<a href="/admin/accounts">Сбросить</a>{% endif %}
+    </form>
+    <div class="admin-account-row admin-table-head"><span>Аккаунт</span><span>Статус</span><span>Полномочия</span><span></span></div>
+    {% for item in items.items %}
+    <article class="admin-account-row" data-account="{{ item.id }}">
+      <div><a class="studio-title" href="/admin/accounts/{{ item.id }}">{{ item.name }}</a><small>@{{ item.username }} · {{ item.date }} UTC</small></div>
+      <span class="status-chip" data-state="{% if item.status == "active" %}published{% else %}pending_review{% endif %}">{% if item.status == "active" %}Подтверждён{% else %}Ожидает почту{% endif %}</span>
+      <div class="admin-roles">
+        {% if item.owner %}<span class="status-chip" data-state="published">Владелец</span>{% endif %}
+        {% if item.moderator %}<span class="status-chip">Модератор</span>{% endif %}
+        {% if item.reviewer %}<span class="status-chip">Споры</span>{% endif %}
+        {% if item.finance %}<span class="status-chip">Финансы</span>{% endif %}
+        {% if !item.owner && !item.moderator && !item.reviewer && !item.finance %}<span class="muted">Участник</span>{% endif %}
+      </div>
+      <a href="/admin/accounts/{{ item.id }}">Управление →</a>
+    </article>
+    {% endfor %}
+    {% if items.items.is_empty() %}<p class="empty">Аккаунты не найдены.</p>{% endif %}
+    {% if let Some(cursor) = items.next %}<a class="button" rel="next" href="?q={{ query }}&amp;after={{ cursor }}">Следующая страница</a>{% endif %}
+  </section>
+</div>
+{% endblock %}

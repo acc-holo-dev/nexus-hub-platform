@@ -21,6 +21,7 @@
 | Приёмка Mock #32 | [Отчёт](../source/server/http/finance.rs), [прогон](../source/tests/finance_acceptance.py) | [Результаты и пределы](../doc/finance/demo.md) |
 | Закрытие расчётов Mock #45 | [Решения по спорам](../source/server/flows/refund.rs), [доплата](../source/module/money/src/finance/payouts.rs), [восстановление](../source/server/flows/complete_order.rs) | [Порядок сверки](../doc/finance/demo.md) |
 | Торговля, права и финансы | [План #26 и очередь разработки](../doc/finance/README.md), реализация по отдельным задачам | [Границы](../doc/finance/architecture.md), [учёт](../doc/finance/accounting.md), [приёмка](../doc/finance/acceptance.md), [восстановление](../doc/finance/recovery.md) |
+| Административная область #57 | [HTTP](../source/server/http/admin.rs), [роли и аудит](../source/module/people/src/admin.rs), [выплаты](../source/module/money/src/finance/admin.rs) | [Контракт](../doc/interface.md) |
 | Сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |
 | Найти владельца файла и обратные связи | Для действующего кода используйте поиск в Git | Скачайте [офлайн-карту](../doc/release-architecture/NEXUS-HUB-Release-Map-1.0.html) и откройте её в браузере |
 

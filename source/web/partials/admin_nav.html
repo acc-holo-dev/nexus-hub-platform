@@ -1,0 +1,11 @@
+<div class="buyer-tabs" role="navigation" aria-label="Административная панель">
+  <a href="/admin" {% if shell.section == "admin" %}aria-current="page"{% endif %}>Обзор</a>
+  {% if shell.admin_owner %}<a href="/admin/accounts" {% if shell.section == "admin-accounts" %}aria-current="page"{% endif %}>Пользователи</a>{% endif %}
+  {% if shell.moderator %}<a href="/admin/moderation" {% if shell.section == "moderation" %}aria-current="page"{% endif %}>Модерация</a>{% endif %}
+  {% if shell.refund_reviewer %}<a href="/admin/disputes" {% if shell.section == "admin-disputes" %}aria-current="page"{% endif %}>Споры</a>{% endif %}
+  {% if shell.finance_owner %}
+  <a href="/admin/payouts" {% if shell.section == "admin-payouts" %}aria-current="page"{% endif %}>Выплаты</a>
+  <a href="/admin/finance" {% if shell.section == "admin-finance" %}aria-current="page"{% endif %}>Сверка</a>
+  {% endif %}
+  {% if shell.admin_owner %}<a href="/admin/audit" {% if shell.section == "admin-audit" %}aria-current="page"{% endif %}>Журнал</a>{% endif %}
+</div>

@@ -1,12 +1,18 @@
 {% extends "layouts/base.html" %}
-{% block title %}Споры Mock · NEXUS HUB{% endblock %}
+{% block title %}Споры Mock · NEXUS HUB{% let list = items %}{% include "partials/pagination.html" %}
+  </section>
+</div>
+{% endblock %}
 {% block content %}
+<div class="catalog studio admin">
   <h1>Споры Mock</h1>
-  {% if items.is_empty() %}<p>Нет открытых споров.</p>{% endif %}
-  {% for (id,title,amount,reason,state) in items %}
+  {% include "partials/admin_nav.html" %}
+  <section class="about studio-panel">
+  {% if items.items.is_empty() %}<p>Нет открытых споров.</p>{% endif %}
+  {% for (id,title,amount,reason,state) in items.items %}
   <article class="resource-version">
     <h2>{{ title }} · {{ amount }} коп.</h2>
-    <p class="bio">{{ id }} · {{ reason }}</p>
+    <p class="muted">{{ id }} · <span class="status-chip" data-state="{{ state }}">{% if state == "disputed" %}Открыт{% else if state == "bank" %}Банковский спор{% else if state == "unknown" %}Неопределённый ответ{% else %}На проверке{% endif %}</span></p><p class="bio">{{ reason }}</p>
     <form method="post" action="/admin/disputes/{{ id }}/resolve">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <label>Основание решения <input name="reason" required maxlength="500"></label>
@@ -36,4 +42,7 @@
     </form>
   </article>
   {% endfor %}
+{% let list = items %}{% include "partials/pagination.html" %}
+  </section>
+</div>
 {% endblock %}

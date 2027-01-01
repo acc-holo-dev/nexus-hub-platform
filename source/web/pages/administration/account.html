@@ -1,0 +1,40 @@
+{% extends "layouts/base.html" %}
+{% block title %}Аккаунт @{{ item.username }} · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio admin">
+  <a href="/admin/accounts">← Пользователи</a>
+  <div class="row"><div><h1>{{ item.name }}</h1><p class="muted">@{{ item.username }} · Создан {{ item.date }} UTC</p></div><span class="status-chip" data-state="{% if item.status == "active" %}published{% else %}pending_review{% endif %}">{% if item.status == "active" %}Подтверждён{% else %}Ожидает почту{% endif %}</span></div>
+  {% include "partials/admin_nav.html" %}
+  <div class="admin-board">
+    <section class="about studio-panel">
+      <h2>Данные аккаунта</h2>
+      <dl class="buyer-facts">
+        <div><dt>Почта</dt><dd>{{ email }}</dd></div>
+        <div><dt>Владелец управления</dt><dd>{% if item.owner %}Да{% else %}Нет{% endif %}</dd></div>
+        <div><dt>Модерация</dt><dd>{% if item.moderator %}Да{% else %}Нет{% endif %}</dd></div>
+        <div><dt>Споры</dt><dd>{% if item.reviewer %}Да{% else %}Нет{% endif %}</dd></div>
+        <div><dt>Финансовый владелец</dt><dd>{% if item.finance %}Да{% else %}Нет{% endif %}</dd></div>
+      </dl>
+      {% if item.status == "active" %}<a href="/profile/{{ item.username }}">Публичный профиль →</a>{% endif %}
+      <p class="muted">Владельца управления и финансового владельца назначает оператор.</p>
+    </section>
+    <section class="about studio-panel">
+      <h2>Изменение полномочий</h2>
+      {% if item.status == "active" %}
+      {% for (role,label,current) in permissions %}
+      <form method="post" class="admin-role-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="role" value="{{ role }}">
+        <input type="hidden" name="expected" value="{{ current }}">
+        <input type="hidden" name="enabled" value="{% if current %}false{% else %}true{% endif %}">
+        <h3>{{ label }}</h3>
+        <label>Основание<input name="reason" maxlength="500" required></label>
+        <label>Ваш пароль<input type="password" name="password" autocomplete="current-password" required></label>
+        <button{% if current %} class="admin-secondary"{% endif %}>{% if current %}Отозвать права{% else %}Выдать права{% endif %}</button>
+      </form>
+      {% endfor %}
+      {% else %}<p>Назначение возможно после подтверждения почты.</p>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

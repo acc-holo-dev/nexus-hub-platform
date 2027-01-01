@@ -1,7 +1,12 @@
 {% extends "layouts/base.html" %}
-{% block title %}Модерация MTA · NEXUS HUB{% endblock %}
+{% block title %}Модерация MTA · NEXUS HUB</section>
+</div>
+{% endblock %}
 {% block content %}
+<div class="catalog studio admin">
   <h1>Модерация ресурсов MTA</h1>
+  {% include "partials/admin_nav.html" %}
+  <section class="about studio-panel">
   {% if resources.items.is_empty() %}<p>Очередь пуста.</p>{% endif %}
   {% if let Some(first) = resources.items.first() %}
     <p>Осталось в очереди от этой страницы — {{ first.remaining }}. Старейшая заявка в этой выборке загружена {{ first.oldest_seconds / 60 }} мин назад.</p>
@@ -28,4 +33,6 @@
   {% endfor %}
   {% let list = resources %}
   {% include "partials/pagination.html" %}
+</section>
+</div>
 {% endblock %}
