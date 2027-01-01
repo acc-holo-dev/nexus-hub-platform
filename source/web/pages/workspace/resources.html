@@ -1,20 +1,41 @@
 {% extends "layouts/base.html" %}
-{% block title %}Ресурсы автора · NEXUS HUB{% endblock %}
+{% block title %}Мои ресурсы · NEXUS HUB{% endblock %}
 {% block content %}
-  <h1>Ресурсы автора</h1>
-  <h2>Новый ресурс MTA</h2>
-  <form method="post" action="/author/resources">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Название <input name="title" maxlength="100" required></label>
-    <label>Категория <select name="category">{% for (key,name) in categories %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
-    <label>Описание <textarea name="description" maxlength="2000" rows="4"></textarea></label>
-    <button>Создать черновик</button>
-  </form>
-  <h2>Мои ресурсы</h2>
-  {% if resources.items.is_empty() %}<p>У вас ещё нет ресурсов.</p>{% endif %}
-  <ul>
-    {% for resource in resources.items %}<li><a href="/author/resources/{{ resource.id }}">{{ resource.title }}</a></li>{% endfor %}
-  </ul>
-  {% let list = resources %}
-  {% include "partials/pagination.html" %}
+<div class="catalog studio">
+  <div class="row"><div><h1>Кабинет разработчика</h1><p class="muted">Управление ресурсами MTA и публикациями.</p></div><a class="button" href="#new-resource"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Новый ресурс</a></div>
+  <div class="studio-metrics">
+    <div><small>Мои ресурсы</small><strong>{{ stats.total }}</strong></div>
+    <div><small>Активных</small><strong>{{ stats.active }}</strong></div>
+    <div><small>На проверке</small><strong>{{ stats.pending }}</strong></div>
+    <div><small>Выдачи ZIP</small><strong>{{ stats.downloads }}</strong></div>
+    {% if mock %}<div><small>Покупки Mock</small><strong>{{ stats.sales }}</strong></div>{% endif %}
+  </div>
+  <p class="muted studio-note">Выдачи — успешные GET-ответы с момента включения счётчика; не уникальные пользователи. Покупки Mock — подтверждённые операции до вычета возвратов.</p>
+  <section class="about studio-panel">
+    <div class="row"><h2>Мои ресурсы</h2><span class="muted">Последние созданные</span></div>
+    {% if resources.items.is_empty() %}<p class="empty">У вас ещё нет ресурсов. Создайте первый черновик ниже.</p>{% else %}
+    <div class="studio-table">
+      <div class="studio-columns studio-table-head"><span>Ресурс</span><span>Последняя версия</span><span>Выдачи</span>{% if mock %}<span>Mock</span>{% endif %}<span></span></div>
+      {% for resource in resources.items %}
+      <div class="studio-columns">
+        <div><a class="studio-title" href="/author/resources/{{ resource.id }}">{{ resource.title }}</a><small>{{ resource.category_name() }}{% if resource.live %} · Активная публикация{% endif %}</small></div>
+        <span class="status-chip" data-state="{{ resource.state }}">{{ resource.status() }}</span>
+        <span>{{ resource.downloads }}</span>{% if mock %}<span>{{ resource.sales }}</span>{% endif %}
+        <a class="studio-manage" href="/author/resources/{{ resource.id }}">Управлять →</a>
+      </div>
+      {% endfor %}
+    </div>{% endif %}
+    {% let list = resources %}{% include "partials/pagination.html" %}
+  </section>
+  <section class="about studio-panel" id="new-resource">
+    <h2>Новый ресурс MTA</h2>
+    <form method="post" action="/author/resources" class="studio-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Название <input name="title" maxlength="100" required></label>
+      <label>Категория <select name="category">{% for (key,name) in categories %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
+      <label class="wide">Описание <textarea name="description" maxlength="2000" rows="3"></textarea></label>
+      <button>Создать черновик</button>
+    </form>
+  </section>
+</div>
 {% endblock %}

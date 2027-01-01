@@ -126,6 +126,9 @@ def exercise(base, pg, relay):
         exact(buyer, version, digest)
         for stranger in (author, mod, guest):
             downloads(stranger, paid, 404)
+        assert "Покупки Mock</small><strong>1</strong>" in author.get("/author/resources")
+        assert "Покупки Mock</small><strong>0</strong>" in buyer.get("/author/resources")
+        assert pg.sql(f"SELECT total FROM market.download_totals WHERE version_id='{version}'")==b"1"
         event = pg.sql("SELECT id FROM mock.notifications").decode()
         guest.post(CALLBACK, dict(event_id=uuid.uuid4()), 404)
         guest.post(CALLBACK, dict(event_id=event), 204)

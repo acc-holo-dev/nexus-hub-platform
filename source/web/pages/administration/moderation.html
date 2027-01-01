@@ -9,7 +9,8 @@
   {% for resource in resources.items %}
   <section class="resource-version">
     <h2>{{ resource.title }}</h2>
-    <p>Автор @{{ resource.author }}</p>
+    <p>Автор @{{ resource.author }} · Категория {{ resource.category }}{% if resource.label != "" %} · Версия {{ resource.label }}{% endif %}</p>
+    {% if resource.changelog != "" %}<p class="bio">{{ resource.changelog }}</p>{% endif %}
     {% if resource.covered %}<img class="review-cover" src="/covers/{{ resource.version_id }}" alt="Обложка на проверке" loading="lazy">{% endif %}
     {% for slot in resource.slots %}<img class="review-cover" src="/covers/{{ resource.version_id }}/{{ slot }}" alt="Изображение на проверке" loading="lazy">{% endfor %}
     <p class="bio">{{ resource.description }}</p>

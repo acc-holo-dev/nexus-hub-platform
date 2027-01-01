@@ -4,7 +4,9 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
 };
 use nexus_foundation::Page;
-use nexus_market::resources::{Error as MarketError, Resource, ReviewItem, Version};
+use nexus_market::resources::{
+    AuthorResource, AuthorStats, Error as MarketError, Resource, ReviewItem, Version,
+};
 use nexus_people::identity::{IdentityError, PrivateProfile, PublicProfile, SessionInfo};
 
 #[derive(Template)]
@@ -115,7 +117,9 @@ pub struct Workshop {
     pub categories: [(&'static str, &'static str); 6],
     pub shell: Shell,
     pub csrf: String,
-    pub resources: Page<Resource>,
+    pub resources: Page<AuthorResource>,
+    pub stats: AuthorStats,
+    pub mock: bool,
 }
 
 #[derive(Template)]
@@ -123,7 +127,8 @@ pub struct Workshop {
 pub struct Draft {
     pub mock: bool,
     pub shell: Shell,
-    pub resource: Resource,
+    pub resource: AuthorResource,
+    pub categories: [(&'static str, &'static str); 6],
     pub versions: Page<Version>,
     pub csrf: String,
 }
@@ -153,7 +158,7 @@ pub struct Catalog {
 #[template(path = "pages/marketplace/resource.html")]
 pub struct Published {
     pub slots: Vec<i16>,
-    pub history: Vec<(String, bool)>,
+    pub history: Vec<(String, bool, String, String)>,
     pub shell: Shell,
     pub resource: nexus_market::resources::Listing,
 }

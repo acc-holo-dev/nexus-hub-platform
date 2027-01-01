@@ -30,8 +30,9 @@
     <div class="details-stack">
       <section class="about"><h2>Описание</h2><p class="bio">{{ resource.description }}</p></section>
       <section class="about"><h2>История версий</h2>
-      {% for (date,current) in history %}
-        <div class="history-entry"><span>{{ date }} UTC</span>{% if current %}<strong>Текущая версия</strong>{% else %}<span>Архивная · недоступна</span>{% endif %}</div>
+      {% for (date,current,label,changelog) in history %}
+        <div class="history-entry"><span>{% if label != "" %}<strong>{{ label }}</strong> · {% endif %}{{ date }} UTC</span>{% if current %}<strong>Текущая версия</strong>{% else %}<span>Архивная · недоступна</span>{% endif %}</div>
+      {% if changelog != "" %}<p class="bio">{{ changelog }}</p>{% endif %}
       {% endfor %}
       </section>
     </div>

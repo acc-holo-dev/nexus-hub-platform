@@ -4,7 +4,7 @@ use axum::{
     Form,
     body::Bytes,
     extract::{Multipart, Path, Query, State, multipart::MultipartError},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
 };
 use nexus_foundation::Pagination;
@@ -63,7 +63,9 @@ pub async fn workshop(
         Workshop {
             categories: nexus_market::resources::CATEGORIES,
             csrf: token.csrf(),
-            resources: app.resources.owned(owner, page).await?,
+            resources: app.resources.author_resources(owner, page).await?,
+            stats: app.resources.author_stats(owner).await?,
+            mock: app.mock.is_some(),
             shell: super::member_shell(&app, &principal, "workshop").await?,
         },
     ))
@@ -101,7 +103,7 @@ pub async fn draft(
 ) -> Result<Response, AppError> {
     let (token, principal) = authenticate(&app, &headers).await?;
     let owner = principal.account_id();
-    let resource = app.resources.draft(owner, id).await?;
+    let resource = app.resources.author_resource(owner, id).await?;
     let versions = app.resources.versions(owner, id, page).await?;
     Ok(view::render(
         StatusCode::OK,
@@ -109,10 +111,34 @@ pub async fn draft(
             mock: app.mock.is_some(),
             shell: super::member_shell(&app, &principal, "workshop").await?,
             resource,
+            categories: nexus_market::resources::CATEGORIES,
             versions,
             csrf: token.csrf(),
         },
     ))
+}
+
+pub async fn edit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(form): Form<Create>,
+) -> Result<Redirect, AppError> {
+    let principal = authorize(&app, &headers, &form.csrf).await?;
+    let mut tx = app.pool.begin().await.map_err(|_| AppError::Store)?;
+    principal.lock(&mut tx).await?;
+    app.resources
+        .edit_draft(
+            &mut tx,
+            principal.account_id(),
+            id,
+            &form.title,
+            &form.description,
+            &form.category,
+        )
+        .await?;
+    tx.commit().await.map_err(|_| AppError::Store)?;
+    Ok(Redirect::to(&format!("/author/resources/{id}")))
 }
 
 pub async fn upload(
@@ -129,7 +155,7 @@ pub async fn upload(
 
     // Время ограничивает всю форму, а не только промежутки между её фрагментами.
     // Поэтому даже клиент, медленно присылающий байты, освобождает слот передачи.
-    let (bytes, cover) = tokio::time::timeout(UPLOAD_TIMEOUT, async {
+    let (bytes, cover, label, changelog) = tokio::time::timeout(UPLOAD_TIMEOUT, async {
         // CSRF проверяется до чтения файла. Форма всегда отправляет скрытое поле первым.
         let csrf = data
             .next_field()
@@ -165,7 +191,30 @@ pub async fn upload(
         drop(file);
         let mut cover = Vec::new();
         let mut fields = 0;
+        let (mut label, mut changelog) = (None, None);
         while let Some(mut field) = data.next_field().await.map_err(multipart_error)? {
+            if matches!(field.name(), Some("label" | "changelog")) {
+                let target = if field.name() == Some("label") {
+                    &mut label
+                } else {
+                    &mut changelog
+                };
+                if target.is_some() {
+                    return Err(AppError::Invalid("Повтор поля версии."));
+                }
+                let mut value = Vec::new();
+                while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
+                    if value.len() + chunk.len() > 4000 {
+                        return Err(AppError::Invalid("Слишком длинное описание версии."));
+                    }
+                    value.extend_from_slice(&chunk);
+                }
+                *target = Some(
+                    String::from_utf8(value)
+                        .map_err(|_| AppError::Invalid("Некорректный текст версии."))?,
+                );
+                continue;
+            }
             if field.name() != Some("cover") || uri.path().ends_with("/mock-versions") {
                 return Err(AppError::Invalid("Ожидается обложка ресурса."));
             }
@@ -189,7 +238,12 @@ pub async fn upload(
                 "Форма должна содержать один непустой ZIP-архив.",
             ));
         }
-        Ok::<_, AppError>((bytes, cover))
+        Ok::<_, AppError>((
+            bytes,
+            cover,
+            label.unwrap_or_default(),
+            changelog.unwrap_or_default(),
+        ))
     })
     .await
     .map_err(|_| AppError::UploadTimeout)??;
@@ -239,6 +293,14 @@ pub async fn upload(
                 .await
             {
                 // COMMIT ещё не выполнялся. При неуспешном удалении файл учитывается общей квотой.
+                app.storage.remove_unregistered(archive.id).await;
+                return Err(error.into());
+            }
+            if let Err(error) = app
+                .resources
+                .snapshot(&mut transaction, archive.id, &label, &changelog)
+                .await
+            {
                 app.storage.remove_unregistered(archive.id).await;
                 return Err(error.into());
             }
@@ -425,17 +487,22 @@ pub async fn published(
     ))
 }
 
-pub async fn latest(State(app): State<App>, Path(id): Path<Uuid>) -> Result<Response, AppError> {
+pub async fn latest(
+    State(app): State<App>,
+    Path(id): Path<Uuid>,
+    method: Method,
+) -> Result<Response, AppError> {
     let version = app.resources.published_version(id).await?;
-    public_download(&app, version).await
+    public_download(&app, version, method == Method::GET).await
 }
 
 pub async fn by_version(
     State(app): State<App>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
+    method: Method,
 ) -> Result<Response, AppError> {
-    match public_download(&app, id).await {
+    match public_download(&app, id, method == Method::GET).await {
         Err(AppError::NotFound) if app.mock.is_some() => (),
         result => return result,
     }
@@ -453,10 +520,13 @@ pub async fn by_version(
     check_content(&app, &archive, &bytes).await?;
     let (_, current) = authenticate(&app, &headers).await?;
     entitlements::download(&app.pool, current.account_id(), id).await?;
+    if method == Method::GET {
+        app.resources.count_download(id).await?;
+    }
     Ok(attachment(bytes, permit))
 }
 
-async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError> {
+async fn public_download(app: &App, version: Uuid, count: bool) -> Result<Response, AppError> {
     let archive = app.resources.download(version).await?;
     let permit = app.storage.try_transfer().ok_or(AppError::Busy)?;
     let bytes = app
@@ -467,6 +537,9 @@ async fn public_download(app: &App, version: Uuid) -> Result<Response, AppError>
     check_content(app, &archive, &bytes).await?;
     // Пока файл читался, версия могла быть отозвана или заменена.
     app.resources.download(version).await?;
+    if count {
+        app.resources.count_download(version).await?;
+    }
     Ok(attachment(bytes, permit))
 }
 
