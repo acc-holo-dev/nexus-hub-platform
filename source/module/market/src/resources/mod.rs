@@ -36,6 +36,7 @@ pub struct Listing {
     pub published: String,
     pub size: String,
     pub covered: bool,
+    pub category: String,
     pub micros: i64,
 }
 
@@ -55,6 +56,7 @@ pub struct Version {
 
 #[derive(sqlx::FromRow)]
 pub struct ReviewItem {
+    pub slots: Vec<i16>,
     pub covered: bool,
     pub paid: bool,
     pub version_id: Uuid,
@@ -75,5 +77,26 @@ pub enum Review {
 impl Resources {
     pub fn new(pool: PgPool) -> Self {
         Self(pool)
+    }
+}
+
+pub const CATEGORIES: [(&str, &str); 6] = [
+    ("scripts", "Скрипты"),
+    ("maps", "Карты"),
+    ("vehicles", "Транспорт"),
+    ("graphics", "Графика"),
+    ("tools", "Инструменты"),
+    ("other", "Прочее"),
+];
+pub fn valid_category(value: &str) -> bool {
+    CATEGORIES.iter().any(|(key, _)| *key == value)
+}
+impl Listing {
+    pub fn category_name(&self) -> &str {
+        CATEGORIES
+            .iter()
+            .find(|(key, _)| *key == self.category)
+            .map(|(_, name)| *name)
+            .unwrap_or("Прочее")
     }
 }

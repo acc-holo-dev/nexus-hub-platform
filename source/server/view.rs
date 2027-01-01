@@ -97,6 +97,7 @@ impl Cabinet {
 #[derive(Template)]
 #[template(path = "pages/accounts/profile.html")]
 pub struct Public {
+    pub resources: Page<nexus_market::resources::Listing>,
     pub shell: Shell,
     pub profile: PublicProfile,
 }
@@ -111,6 +112,7 @@ struct Problem {
 #[derive(Template)]
 #[template(path = "pages/workspace/resources.html")]
 pub struct Workshop {
+    pub categories: [(&'static str, &'static str); 6],
     pub shell: Shell,
     pub csrf: String,
     pub resources: Page<Resource>,
@@ -137,6 +139,8 @@ pub struct Queue {
 #[derive(Template)]
 #[template(path = "pages/marketplace/catalog.html")]
 pub struct Catalog {
+    pub categories: [(&'static str, &'static str); 6],
+    pub category: String,
     pub mock: bool,
     pub shell: Shell,
     pub resources: Page<nexus_market::resources::Listing>,
@@ -148,6 +152,8 @@ pub struct Catalog {
 #[derive(Template)]
 #[template(path = "pages/marketplace/resource.html")]
 pub struct Published {
+    pub slots: Vec<i16>,
+    pub history: Vec<(String, bool)>,
     pub shell: Shell,
     pub resource: nexus_market::resources::Listing,
 }

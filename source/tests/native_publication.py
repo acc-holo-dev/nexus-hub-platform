@@ -139,7 +139,8 @@ def upload(client, draft, archive, expected=303, paid=False, cover=None):
     if cover is not None:
         end = f"\r\n--{boundary}--\r\n".encode()
         part = f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="cover"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n'
-        body = body.removesuffix(end) + part.encode() + cover + end
+        for image in (cover if isinstance(cover,list) else [cover]):
+            body = body.removesuffix(end) + part.encode() + image + end
     headers, _ = http_bytes(
         client, "POST", draft + ("/mock-versions" if paid else "/versions"), expected, body,
         {"Content-Type": f"multipart/form-data; boundary={boundary}", "Origin": f"http://127.0.0.1:{client.port}"},
@@ -163,6 +164,7 @@ def wait_state(author, draft, version, state):
 def hidden(guest, public, version):
     assert TITLE not in guest.get("/market")
     http_bytes(guest, "GET", f"/covers/{version}", 404)
+    http_bytes(guest, "GET", f"/covers/{version}/2", 404)
     guest.get(public, 404)
     guest.get(public + "/download", 404)
     http_bytes(guest, "HEAD", public + "/download", 404)
@@ -229,7 +231,7 @@ def publish(port, mailbox, environment, postgres):
     launcher = ["cmd.exe", "/d", "/c", "startup.cmd"] if WINDOWS else ["./startup.sh"]
     run(launcher + ["moderator", "grant", "bob"], cwd=ROOT, env=environment)
     draft = author.post("/author/resources", {
-        "title": TITLE, "description": "Сценарий публикации без регистрации у гостя.",
+        "title": TITLE, "category":"scripts", "description": "Сценарий публикации без регистрации у гостя.",
         "csrf": csrf(author, "/author/resources"),
     })
     assert draft.startswith("/author/resources/")
@@ -321,10 +323,12 @@ def publish(port, mailbox, environment, postgres):
     upload(author, draft, payload, expected=422, cover=b"<svg/>")
     upload(author, draft, payload, expected=422, cover=b"x" * (3 * 1024 * 1024 + 1))
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
-    version = upload(author, draft, payload, cover=png)
+    upload(author,draft,payload,expected=422,cover=[png]*5)
+    version = upload(author, draft, payload, cover=[png,png])
     pending = wait_state(author, draft, version, "pending_review")
     headers, preview = http_bytes(moderator, "GET", f"/covers/{version}", 200)
     assert headers["Content-Type"] == "image/jpeg" and preview.startswith(bytes.fromhex("ffd8"))
+    assert http_bytes(moderator,"GET",f"/covers/{version}/2",200)[1] == preview
     http_bytes(author, "GET", f"/covers/{version}", 404)
     assert "Структура ZIP проверена" in pending and "антивирусная проверка не выполняется" in pending
     assert "антивирусная проверка не выполняется" in moderator.get("/admin/moderation")
@@ -466,7 +470,11 @@ def publish(port, mailbox, environment, postgres):
     assert TITLE in guest.get("/market")
     assert f"/covers/{version}" in guest.get(public)
     assert http_bytes(guest, "GET", f"/covers/{version}", 200)[1] == preview
-    assert TITLE in guest.get("/market?q=mta&sort=old")
+    assert TITLE in guest.get("/market?q=mta&sort=old&category=scripts")
+    assert TITLE not in guest.get("/market?category=maps")
+    assert TITLE in guest.get("/profile/alice")
+    assert http_bytes(guest,"GET",f"/covers/{version}/2",200)[1] == preview
+    assert "Текущая версия" in guest.get(public)
     assert TITLE not in guest.get("/market?q=%25")
     print("PASS normalized cover, moderation, search and public card", flush=True)
     assert TITLE in guest.get("/")
@@ -525,6 +533,16 @@ def publish(port, mailbox, environment, postgres):
     assert author.post(revoke, {"reason": "Отозвана автором", "csrf": csrf(author, draft)}) == draft
     wait_state(author, draft, version, "revoked")
     hidden(guest, public, version)
+    assert TITLE not in guest.get("/profile/alice")
+    replacement=upload(author,draft,zip_fixture(True,seed=701),cover=[png,png])
+    wait_state(author,draft,replacement,"pending_review")
+    moderator.post(f"/admin/moderation/{replacement}/decision",decision)
+    history=guest.get(public)
+    assert "Текущая версия" in history and "Архивная · недоступна" in history
+    http_bytes(guest,"GET",f"/covers/{version}/2",404)
+    http_bytes(guest,"GET",f"/files/{version}",404)
+    author.post(f"/author/versions/{replacement}/revoke",{"reason":"Проверка истории","csrf":csrf(author,draft)})
+    hidden(guest,public,replacement)
     print("PASS withdrawal blocks catalog, card, download and direct GET/HEAD", flush=True)
     return (public, draft, version, author.cookies)
 

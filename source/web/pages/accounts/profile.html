@@ -1,9 +1,16 @@
 {% extends "layouts/base.html" %}
 {% block title %}{{ profile.display_name }} · NEXUS HUB{% endblock %}
 {% block content %}
-  <h1>{{ profile.display_name }}</h1>
-  <p class="muted">@{{ profile.username }}</p>
-  {% if let Some(bio) = profile.bio %}
-  <p class="bio">{{ bio }}</p>
-  {% endif %}
+<div class="catalog">
+  <section class="author-card">
+    <div class="author-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg></div>
+    <div><h1>{{ profile.display_name }}</h1><p class="muted">@{{ profile.username }}</p>
+    {% if let Some(bio) = profile.bio %}<p class="bio">{{ bio }}</p>{% endif %}</div>
+    {% if shell.section == "own-profile" %}<a class="button" href="/cabinet">Редактировать профиль</a>{% endif %}
+  </section>
+  <div class="row"><h2>Опубликованные ресурсы</h2><a href="/market">Весь каталог</a></div>
+  {% if resources.items.is_empty() %}<p class="empty">У автора пока нет опубликованных ресурсов.</p>{% endif %}
+  <div class="shelf">{% for resource in resources.items %}{% include "partials/product.html" %}{% endfor %}</div>
+  {% let list = resources %}{% include "partials/pagination.html" %}
+</div>
 {% endblock %}

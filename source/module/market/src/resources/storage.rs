@@ -280,6 +280,72 @@ impl Resources {
         .await?)
     }
 
+    pub async fn classify(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        id: Uuid,
+        category: &str,
+    ) -> Result<(), Error> {
+        if !super::valid_category(category) {
+            return Err(Error::Invalid("Выберите категорию."));
+        }
+        sqlx::query("UPDATE market.products SET category=$2 WHERE id=$1")
+            .bind(id)
+            .bind(category)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn gallery_slots(&self, version: Uuid) -> Result<Vec<i16>, Error> {
+        Ok(
+            sqlx::query_scalar("SELECT slot FROM market.gallery WHERE version_id=$1 ORDER BY slot")
+                .bind(version)
+                .fetch_all(&self.0)
+                .await?,
+        )
+    }
+
+    pub async fn store_gallery(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        version: Uuid,
+        slot: i16,
+        jpeg: Vec<u8>,
+    ) -> Result<(), Error> {
+        sqlx::query("INSERT INTO market.gallery(version_id,slot,jpeg) VALUES($1,$2,$3)")
+            .bind(version)
+            .bind(slot)
+            .bind(jpeg)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn gallery_image(
+        &self,
+        version: Uuid,
+        slot: i16,
+        actor: Option<Uuid>,
+    ) -> Result<Vec<u8>, Error> {
+        sqlx::query_scalar("SELECT c.jpeg FROM market.gallery c JOIN market.versions v ON v.id=c.version_id
+          JOIN market.products p ON p.id=v.product_id WHERE v.id=$1 AND c.slot=$3 AND v.delivery='free' AND
+          (v.state='published' OR (v.state='pending_review' AND p.owner_id<>$2
+          AND EXISTS(SELECT FROM ops.publication_moderators WHERE account_id=$2)))")
+          .bind(version).bind(actor).bind(slot).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
+    }
+
+    pub async fn history(&self, id: Uuid) -> Result<Vec<(String, bool)>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT to_char(published_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI'),state='published'
+          FROM market.versions WHERE product_id=$1 AND delivery='free' AND published_at IS NOT NULL
+          ORDER BY published_at DESC,id DESC LIMIT 50",
+        )
+        .bind(id)
+        .fetch_all(&self.0)
+        .await?)
+    }
+
     pub async fn store_cover(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -309,7 +375,7 @@ impl Resources {
     }
 
     const PUBLIC: &'static str =
-        "SELECT p.id, v.id AS version,p.title,p.description,u.key AS author,
+        "SELECT p.id, v.id AS version,p.title,p.description,p.category,u.key AS author,
         to_char(v.published_at AT TIME ZONE 'UTC','DD.MM.YYYY') AS published,
         CASE WHEN v.size_bytes<1024 THEN v.size_bytes::text||' Б'
              WHEN v.size_bytes<1048576 THEN round(v.size_bytes::numeric/1024,1)::text||' КиБ'
@@ -325,6 +391,8 @@ impl Resources {
         page: Pagination,
         term: &str,
         oldest: bool,
+        category: &str,
+        author: &str,
     ) -> Result<Page<Listing>, Error> {
         let (at, id, limit) = page.bounds();
         let (cmp, dir) = if oldest { (">", "ASC") } else { ("<", "DESC") };
@@ -332,7 +400,7 @@ impl Resources {
         let sql = format!(
             "{} AND ($4='' OR strpos(lower(translate(p.title||' '||p.description||' @'||u.key,
             'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ','абвгдеёжзийклмнопрстуфхцчшщъыьэюя')), $4)>0)
-            AND ($1::bigint IS NULL OR (v.published_at,v.id) {cmp}
+            AND ($5='' OR p.category=$5) AND ($6='' OR u.key=$6) AND ($1::bigint IS NULL OR (v.published_at,v.id) {cmp}
               (TIMESTAMPTZ 'epoch'+ $1::bigint * interval '1 microsecond',$2::uuid))
             ORDER BY v.published_at {dir},v.id {dir} LIMIT $3",
             Self::PUBLIC
@@ -342,6 +410,8 @@ impl Resources {
             .bind(id)
             .bind(limit)
             .bind(term.to_lowercase())
+            .bind(category)
+            .bind(author)
             .fetch_all(&self.0)
             .await?;
         Ok(Page::from_rows(rows, |row| {

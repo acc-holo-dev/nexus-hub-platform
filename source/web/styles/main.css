@@ -213,3 +213,22 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
 @media (max-width: 36rem) {
   .shelf { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Категории, галерея, автор и история */
+.filters { grid-template-columns: minmax(0,1fr) auto auto auto; }
+.category-name { display:block; font-size:.8rem; color:var(--muted); margin:0 1.15rem .65rem; }
+.gallery { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem; margin-top:.75rem; }
+.gallery a { display:block; }
+.gallery img { width:100%; aspect-ratio:16/9; object-fit:cover; border:1px solid var(--edge); border-radius:.5rem; display:block; }
+.gallery a:hover img { border-color:var(--link); }
+.details-stack { display:grid; gap:1.15rem; min-width:0; }
+.history-entry { display:flex; flex-wrap:wrap; gap:.65rem; justify-content:space-between; border-top:1px solid var(--edge); padding:.75rem 0; font-size:.9rem; color:var(--muted); }
+.history-entry strong { color:var(--link); }
+.author-card { display:flex; align-items:flex-start; flex-wrap:wrap; gap:1.3rem; padding:2rem; background:var(--surface); border:1px solid var(--edge); border-radius:var(--radius); margin-bottom:2rem; }
+.author-avatar { display:grid; place-items:center; background:var(--active); color:var(--link); width:5rem; height:5rem; border-radius:1rem; flex:none; }
+.author-avatar svg { width:2.5rem; }
+.author-card>div:nth-child(2) { flex:1; min-width:0; }
+.author-card p:last-child { margin-bottom:0; }
+@media(max-width:70rem){.filters{grid-template-columns:minmax(0,1fr) auto auto}.find{grid-column:1/-1}}
+@media(max-width:36rem){.filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.filters button{grid-column:1/-1;width:100%;justify-content:center}.author-card{padding:1rem;gap:.8rem}.author-avatar{width:3.3rem;height:3.3rem}}
+.gallery a[aria-current] img { border:2px solid var(--link); }

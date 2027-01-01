@@ -782,6 +782,18 @@ BEGIN
         );
     END IF;
     PERFORM version_id,jpeg FROM market.covers LIMIT 0;
+    IF to_regclass('market.gallery') IS NULL THEN
+        ALTER TABLE market.products ADD COLUMN category text NOT NULL DEFAULT 'other'
+            CHECK(category IN ('scripts','maps','vehicles','graphics','tools','other'));
+        CREATE TABLE market.gallery (
+            version_id uuid NOT NULL REFERENCES market.versions(id) ON DELETE CASCADE,
+            slot smallint NOT NULL CHECK(slot BETWEEN 2 AND 4),
+            jpeg bytea NOT NULL CHECK(octet_length(jpeg) BETWEEN 1 AND 1048576),
+            PRIMARY KEY(version_id,slot)
+        );
+    END IF;
+    PERFORM category FROM market.products LIMIT 0;
+    PERFORM version_id,slot,jpeg FROM market.gallery LIMIT 0;
     PERFORM account_id, display_name, bio_document, show_bio, version, updated_at FROM people.profiles LIMIT 0;
     PERFORM id, account_id, purpose, digest, expires_at, used_at FROM people.challenges LIMIT 0;
     PERFORM id, account_id, subject_hash, kind, auth_epoch, issued_at, idle_until,

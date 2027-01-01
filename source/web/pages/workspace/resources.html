@@ -6,6 +6,7 @@
   <form method="post" action="/author/resources">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Название <input name="title" maxlength="100" required></label>
+    <label>Категория <select name="category">{% for (key,name) in categories %}<option value="{{ key }}">{{ name }}</option>{% endfor %}</select></label>
     <label>Описание <textarea name="description" maxlength="2000" rows="4"></textarea></label>
     <button>Создать черновик</button>
   </form>

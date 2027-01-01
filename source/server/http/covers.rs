@@ -51,3 +51,17 @@ pub async fn show(
     let bytes = app.resources.cover(version, actor).await?;
     Ok(([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response())
 }
+
+pub async fn gallery(
+    State(app): State<App>,
+    Path((version, slot)): Path<(Uuid, i16)>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let actor = match super::authenticate(&app, &headers).await {
+        Ok((_, user)) => Some(user.account_id()),
+        Err(AppError::SignIn) => None,
+        Err(error) => return Err(error),
+    };
+    let bytes = app.resources.gallery_image(version, slot, actor).await?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response())
+}

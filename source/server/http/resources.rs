@@ -28,6 +28,8 @@ pub struct Create {
     csrf: String,
     title: String,
     description: String,
+    #[serde(default = "default_category")]
+    category: String,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +47,10 @@ pub struct Revoke {
     reason: String,
 }
 
+fn default_category() -> String {
+    "other".into()
+}
+
 pub async fn workshop(
     State(app): State<App>,
     headers: HeaderMap,
@@ -55,6 +61,7 @@ pub async fn workshop(
     Ok(view::render(
         StatusCode::OK,
         Workshop {
+            categories: nexus_market::resources::CATEGORIES,
             csrf: token.csrf(),
             resources: app.resources.owned(owner, page).await?,
             shell: super::member_shell(&app, &principal, "workshop").await?,
@@ -78,6 +85,9 @@ pub async fn create(
             &form.title,
             &form.description,
         )
+        .await?;
+    app.resources
+        .classify(&mut transaction, id, &form.category)
         .await?;
     transaction.commit().await.map_err(|_| AppError::Store)?;
     Ok(Redirect::to(&format!("/author/resources/{id}")))
@@ -154,18 +164,27 @@ pub async fn upload(
         }
         drop(file);
         let mut cover = Vec::new();
-        if let Some(mut field) = data.next_field().await.map_err(multipart_error)? {
+        let mut fields = 0;
+        while let Some(mut field) = data.next_field().await.map_err(multipart_error)? {
             if field.name() != Some("cover") || uri.path().ends_with("/mock-versions") {
                 return Err(AppError::Invalid("Ожидается обложка ресурса."));
             }
+            fields += 1;
+            if fields > 4 {
+                return Err(AppError::Invalid("До четырёх изображений на версию."));
+            }
+            let mut image = Vec::new();
             while let Some(chunk) = field.chunk().await.map_err(multipart_error)? {
-                if cover.len() + chunk.len() > super::covers::MAX_INPUT {
+                if image.len() + chunk.len() > super::covers::MAX_INPUT {
                     return Err(AppError::Invalid("Обложка не должна превышать 3 МиБ."));
                 }
-                cover.extend_from_slice(&chunk);
+                image.extend_from_slice(&chunk);
+            }
+            if !image.is_empty() {
+                cover.push(image);
             }
         }
-        if bytes.is_empty() || data.next_field().await.map_err(multipart_error)?.is_some() {
+        if bytes.is_empty() {
             return Err(AppError::Invalid(
                 "Форма должна содержать один непустой ZIP-архив.",
             ));
@@ -180,15 +199,14 @@ pub async fn upload(
     let storage = app.storage.clone();
     storage
         .spawn_protected(permit, async move {
-            let cover = if cover.is_empty() {
-                None
-            } else {
-                Some(
-                    tokio::task::spawn_blocking(move || super::covers::encode(cover))
-                        .await
-                        .map_err(|_| AppError::Store)??,
-                )
-            };
+            let cover = tokio::task::spawn_blocking(move || {
+                cover
+                    .into_iter()
+                    .map(super::covers::encode)
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .await
+            .map_err(|_| AppError::Store)??;
             // Сеанс блокируется до фиксации версии и освобождается при отказе.
             let mut transaction = app.pool.begin().await.map_err(|_| AppError::Store)?;
             principal.lock(&mut transaction).await?;
@@ -224,14 +242,20 @@ pub async fn upload(
                 app.storage.remove_unregistered(archive.id).await;
                 return Err(error.into());
             }
-            if let Some(jpeg) = cover
-                && let Err(error) = app
-                    .resources
-                    .store_cover(&mut transaction, archive.id, jpeg)
-                    .await
-            {
-                app.storage.remove_unregistered(archive.id).await;
-                return Err(error.into());
+            for (index, jpeg) in cover.into_iter().enumerate() {
+                let result = if index == 0 {
+                    app.resources
+                        .store_cover(&mut transaction, archive.id, jpeg)
+                        .await
+                } else {
+                    app.resources
+                        .store_gallery(&mut transaction, archive.id, index as i16 + 1, jpeg)
+                        .await
+                };
+                if let Err(error) = result {
+                    app.storage.remove_unregistered(archive.id).await;
+                    return Err(error.into());
+                }
             }
             // Неопределённый результат COMMIT требует сохранить файл для сверки.
             transaction.commit().await.map_err(|_| {
@@ -340,6 +364,7 @@ pub struct CatalogQuery {
     after: Option<nexus_foundation::Cursor>,
     q: String,
     sort: String,
+    category: String,
 }
 
 pub async fn catalog(
@@ -351,15 +376,26 @@ pub async fn catalog(
     if query.chars().count() > 100 || !matches!(filter.sort.as_str(), "" | "new" | "old") {
         return Err(AppError::Invalid("Проверьте параметры поиска."));
     }
+    if !filter.category.is_empty() && !nexus_market::resources::valid_category(&filter.category) {
+        return Err(AppError::Invalid("Неизвестная категория."));
+    }
     let oldest = filter.sort == "old";
     Ok(view::render(
         StatusCode::OK,
         Catalog {
+            categories: nexus_market::resources::CATEGORIES,
+            category: filter.category.clone(),
             mock: app.mock.is_some(),
             shell: super::shell(&app, &headers, "market").await?,
             resources: app
                 .resources
-                .catalog(Pagination::from_cursor(filter.after), &query, oldest)
+                .catalog(
+                    Pagination::from_cursor(filter.after),
+                    &query,
+                    oldest,
+                    &filter.category,
+                    "",
+                )
                 .await?,
             encoded: percent_encoding::utf8_percent_encode(
                 &query,
@@ -377,11 +413,14 @@ pub async fn published(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Response, AppError> {
+    let resource = app.resources.published(id).await?;
     Ok(view::render(
         StatusCode::OK,
         Published {
+            slots: app.resources.gallery_slots(resource.version).await?,
+            history: app.resources.history(id).await?,
             shell: super::shell(&app, &headers, "market").await?,
-            resource: app.resources.published(id).await?,
+            resource,
         },
     ))
 }

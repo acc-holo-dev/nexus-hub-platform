@@ -45,7 +45,7 @@ impl Resources {
         }
         let (at, id, limit) = page.bounds();
         let rows = sqlx::query_as(
-            "SELECT EXISTS(SELECT FROM market.covers WHERE version_id=v.id),v.delivery='entitled', v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
+            "SELECT ARRAY(SELECT slot FROM market.gallery WHERE version_id=v.id ORDER BY slot), EXISTS(SELECT FROM market.covers WHERE version_id=v.id),v.delivery='entitled', v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
              FROM market.versions v JOIN market.products p ON p.id = v.product_id
              JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'
              WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery IN ('free','entitled')
@@ -56,6 +56,7 @@ impl Resources {
         Ok(Page::from_rows(
             rows,
             |(
+                slots,
                 covered,
                 paid,
                 version_id,
@@ -68,6 +69,7 @@ impl Resources {
             )| {
                 (
                     ReviewItem {
+                        slots,
                         covered,
                         paid,
                         version_id,
