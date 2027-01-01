@@ -18,6 +18,7 @@ pub struct Home {
 pub struct Shell {
     pub username: Option<String>,
     pub moderator: bool,
+    pub library: bool,
     pub section: &'static str,
 }
 

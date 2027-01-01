@@ -2,14 +2,13 @@
 {% block title %}Обзор · NEXUS HUB{% endblock %}
 {% block content %}
   <div class="intro">
-    <p class="eyebrow">Multi Theft Auto</p>
-    <h1>Ресурсы MTA</h1>
-    <p class="muted">Скачивайте бесплатные ресурсы или публикуйте свои работы.</p>
-    {% if shell.username.is_some() %}
-      <a class="button" href="/author/resources">Мои ресурсы</a>
-    {% else %}
-      <a class="button" href="/register">Создать аккаунт</a>
-    {% endif %}
+    {% include "partials/coast.html" %}
+    <div class="hero-copy">
+      <p class="eyebrow">Multi Theft Auto</p>
+      <h1>Ресурсы MTA</h1>
+      <p>Скачивайте бесплатные ресурсы для своего сервера и делитесь своими работами.</p>
+      <a class="button" href="/market">Открыть каталог <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+    </div>
   </div>
   {% include "partials/latest.html" %}
 {% endblock %}

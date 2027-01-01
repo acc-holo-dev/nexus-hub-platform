@@ -10,25 +10,43 @@
 <body>
   <a class="skip" href="#content">Перейти к содержимому</a>
   <header>
-    <button id="menu" class="icon" aria-expanded="true" aria-controls="sections" aria-label="Меню разделов" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+    <div class="identity">
+      <button id="menu" class="icon" aria-expanded="true" aria-controls="sections" aria-label="Меню разделов" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+      </button>
+      <a class="brand" href="/">
+        <svg viewBox="0 0 36 32" aria-hidden="true"><path d="M0 29 6 3h7l12 15 3-15h8l-6 26h-7L11 14 8 29z"/></svg>
+        <strong>NEXUS <span>HUB</span></strong>
+      </a>
+    </div>
+    <button id="jump" hidden aria-haspopup="dialog" aria-label="Быстрый переход">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <span>Найти раздел</span><kbd>Ctrl K</kbd>
     </button>
-    <a class="brand" href="/">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 28V4h6l16 16V4h6v24h-6L8 12v16z"/></svg>
-      NEXUS HUB
-    </a>
-    <button id="theme" class="icon" aria-label="Тёмная тема" aria-pressed="false" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path class="half" d="M12 3a9 9 0 0 0 0 18Z"/></svg>
-    </button>
-    {% if let Some(name) = shell.username %}
-      <a class="account" href="/cabinet">@{{ name }}</a>
-    {% else if shell.section != "" %}
-      <a class="account" href="/login">Вход</a>
-    {% endif %}
+    <div class="tools">
+      {% if shell.username.is_some() %}
+      <a class="publish" href="/author/resources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Создать ресурс</a>
+      {% endif %}
+      <button id="theme" class="icon" aria-label="Тёмная тема" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/></svg>
+      </button>
+      {% if let Some(name) = shell.username %}
+        <a class="account" href="/cabinet"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 6 0 0 1 14 0"/></svg><span>@{{ name }}</span></a>
+      {% else if shell.section != "" %}
+        <a class="button" href="/login">Войти</a>
+      {% endif %}
+    </div>
   </header>
   <div class="frame">
     {% include "partials/sections.html" %}
     <main id="content" tabindex="-1">{% block content %}{% endblock %}</main>
   </div>
+  <dialog id="finder" aria-label="Быстрый переход">
+    <div class="row"><label for="query">Найти раздел</label><button id="close" class="icon" aria-label="Закрыть">×</button></div>
+    <input id="query" type="search" autocomplete="off" autofocus>
+    <div id="matches"></div>
+    <p hidden role="status">Такого раздела нет</p>
+  </dialog>
 </body>
 </html>

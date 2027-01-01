@@ -1,17 +1,21 @@
 <nav id="sections" aria-label="Разделы сайта">
   <span>Площадка</span>
-  <a href="/" {% if shell.section == "home" %}aria-current="page"{% endif %}>Обзор</a>
-  <a href="/market" {% if shell.section == "market" %}aria-current="page"{% endif %}>Каталог MTA</a>
+  <a href="/" {% if shell.section == "home" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Обзор</a>
+  <a href="/market" {% if shell.section == "market" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Каталог MTA</a>
   {% if let Some(name) = shell.username %}
-    <span>Мой аккаунт</span>
-    <a href="/cabinet" {% if shell.section == "cabinet" %}aria-current="page"{% endif %}>Кабинет</a>
-    <a href="/profile/{{ name }}" {% if shell.section == "own-profile" %}aria-current="page"{% endif %}>Мой профиль</a>
-    <a href="/author/resources" {% if shell.section == "workshop" %}aria-current="page"{% endif %}>Мои ресурсы</a>
+    <span>Личный раздел</span>
+    <a href="/cabinet" {% if shell.section == "cabinet" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M5 9h1m-1 4h1"/></svg>Кабинет</a>
+    <a href="/profile/{{ name }}" {% if shell.section == "own-profile" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Мой профиль</a>
+    {% if shell.library %}
+    <a href="/cabinet/library" {% if shell.section == "library" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l5 15"/></svg>Библиотека</a>
+    {% endif %}
+    <a href="/author/resources" {% if shell.section == "workshop" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7V5a1 1 0 0 1 1-1h6l3 3h9a1 1 0 0 1 1 1v11H2zM2 10h20"/></svg>Мои ресурсы</a>
     {% if shell.moderator %}
       <span>Управление</span>
-      <a href="/admin/moderation" {% if shell.section == "moderation" %}aria-current="page"{% endif %}>Модерация</a>
+      <a href="/admin/moderation" {% if shell.section == "moderation" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/></svg>Модерация</a>
     {% endif %}
   {% else if shell.section != "" %}
-    <a href="/register" {% if shell.section == "register" %}aria-current="page"{% endif %}>Регистрация</a>
+    <span>Аккаунт</span>
+    <a href="/register" {% if shell.section == "register" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21a7 7 0 0 1 14 0m3-15v6m-3-3h6"/></svg>Регистрация</a>
   {% endif %}
 </nav>

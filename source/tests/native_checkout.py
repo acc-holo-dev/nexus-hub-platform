@@ -224,11 +224,13 @@ def exercise(base, pg, relay):
             time.sleep(.5)
         once(pg, 4)
         assert newer in buyer.get("/cabinet/library")
+        assert 'href="/cabinet/library" aria-current="page"' in buyer.get("/cabinet/library")
         print("PASS automatic order recovery without restart", flush=True)
     with site(port, env, base / "reconcile.log"):
         once(pg, 4)
         assert version not in buyer.get("/cabinet/library")
         assert newer in buyer.get("/cabinet/library")
+        assert 'href="/cabinet/library" aria-current="page"' in buyer.get("/cabinet/library")
         http_bytes(buyer, "GET", "/files/" + version, 404)
     print("PASS webhook replay, atomic failure, lost COMMIT, outbox, version hash, revocation and AV", flush=True)
     env.update(NEXUS_PAYMENTS="off")

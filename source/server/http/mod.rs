@@ -76,6 +76,7 @@ pub async fn member_shell(
     Ok(Shell {
         username: Some(principal.username.clone()),
         moderator: app.resources.can_moderate(principal.account_id()).await?,
+        library: app.mock.is_some(),
         section,
     })
 }
