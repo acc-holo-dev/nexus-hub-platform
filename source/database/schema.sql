@@ -608,13 +608,6 @@ BEGIN
         );
         CREATE TRIGGER keep_transfers BEFORE UPDATE OR DELETE OR TRUNCATE ON mock.transfers
             FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
-        CREATE VIEW money.payable AS
-            SELECT o.id,o.seller,o.title,o.amount-o.fee-coalesce(t.reserved,0)
-             + (coalesce(t.reserved,0)*o.bps+5000)/10000 AS available
-            FROM market.orders o JOIN market.settlements s ON s.order_id=o.id
-            LEFT JOIN market.refund_totals t ON t.order_id=o.id
-            WHERE s.paid_at<=now()-interval '14 days'
-            AND NOT EXISTS(SELECT FROM money.payouts p WHERE p.order_id=o.id AND p.state IN ('pending','paid','review'));
         CREATE VIEW money.reconciliation AS
             WITH local_ops AS (
                 SELECT 'sale' AS kind,s.receipt AS key,s.order_id,o.amount,'paid' AS status,'' AS target
@@ -632,6 +625,30 @@ BEGIN
                 coalesce((l.order_id,l.amount,l.status,l.target)=(e.order_id,e.amount,e.status,e.target),false) AS matched
             FROM local_ops l FULL JOIN external_ops e USING(kind,key);
     END IF;
+    -- Одна выплата на заказ. До окончательного решения даже частичный спор
+    -- блокирует весь заказ, включая подтверждение ранее созданной котировки.
+    IF to_regclass('money.payout_shortfalls') IS NULL THEN
+        CREATE OR REPLACE VIEW money.payable AS
+            SELECT o.id,o.seller,o.title,o.amount-o.fee-coalesce(t.reserved,0)
+             + (coalesce(t.reserved,0)*o.bps+5000)/10000 AS available
+            FROM market.orders o JOIN market.settlements s ON s.order_id=o.id
+            LEFT JOIN market.refund_totals t ON t.order_id=o.id
+            WHERE s.paid_at<=now()-interval '14 days'
+            AND NOT EXISTS(SELECT FROM market.refunds r WHERE r.order_id=o.id AND r.state NOT IN ('paid','rejected'))
+            AND NOT EXISTS(SELECT FROM money.payouts p WHERE p.order_id=o.id AND p.state IN ('pending','paid','review'));
+
+        -- Старые недоплаты требуют ручной сверки. Повторный перевод запрещён.
+        CREATE VIEW money.payout_shortfalls AS
+            SELECT p.order_id, o.amount-o.fee-p.amount-r.net AS outstanding
+            FROM money.payouts p JOIN market.orders o ON o.id=p.order_id
+            CROSS JOIN LATERAL (
+                SELECT coalesce(sum(amount-fee),0)::bigint AS net FROM market.refunds
+                WHERE order_id=p.order_id AND state='paid'
+            ) r
+            WHERE p.state='paid' AND o.amount-o.fee-p.amount>r.net
+            AND NOT EXISTS(SELECT FROM market.refunds f WHERE f.order_id=p.order_id AND f.state NOT IN ('paid','rejected'));
+    END IF;
+    PERFORM order_id,outstanding FROM money.payout_shortfalls LIMIT 0;
     IF (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
         ((tgrelid='money.journal'::regclass AND tgname='payout_direction') OR
         (tgrelid='mock.transfers'::regclass AND tgname='keep_transfers'))) <> 2 THEN
