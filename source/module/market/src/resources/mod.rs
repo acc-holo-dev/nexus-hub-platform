@@ -1,9 +1,11 @@
+mod author;
 mod moderation;
 mod storage;
 
 use sqlx::PgPool;
 use uuid::Uuid;
 
+pub use author::{AuthorResource, AuthorStats};
 pub use storage::{Archive, ScanClaim};
 
 #[derive(Clone)]
@@ -52,6 +54,46 @@ pub struct Version {
     pub id: Uuid,
     pub state: String,
     pub reason: String,
+    pub label: String,
+    pub changelog: String,
+    pub date: String,
+    pub paid: bool,
+}
+
+impl Version {
+    pub fn status(&self) -> &str {
+        status_name(&self.state)
+    }
+}
+
+pub fn status_name(state: &str) -> &str {
+    match state {
+        "published" => "Опубликован",
+        "offered" => "Предложение Mock",
+        "pending_review" => "На модерации",
+        "quarantine" => "Карантин",
+        "rejected" => "Отклонён",
+        "revoked" => "Отозван",
+        _ => "Черновик",
+    }
+}
+
+pub(crate) fn validate_text<'a>(
+    title: &'a str,
+    description: &'a str,
+) -> Result<(&'a str, &'a str), Error> {
+    let (title, description) = (title.trim(), description.trim());
+    if !(1..=100).contains(&title.chars().count()) || title.chars().any(char::is_control) {
+        return Err(Error::Invalid(
+            "Заголовок должен содержать от 1 до 100 символов.",
+        ));
+    }
+    if description.chars().count() > 2000 || description.contains('\0') {
+        return Err(Error::Invalid(
+            "Описание должно содержать до 2000 символов.",
+        ));
+    }
+    Ok((title, description))
 }
 
 #[derive(sqlx::FromRow)]
@@ -63,6 +105,9 @@ pub struct ReviewItem {
     pub title: String,
     pub description: String,
     pub author: String,
+    pub category: String,
+    pub label: String,
+    pub changelog: String,
     pub remaining: i64,
     pub oldest_seconds: i64,
 }

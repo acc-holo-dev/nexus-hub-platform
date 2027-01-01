@@ -103,7 +103,10 @@ pub fn router(app: App, authority: String) -> Router {
             "/author/resources",
             get(resources::workshop).post(resources::create),
         )
-        .route("/author/resources/{id}", get(resources::draft))
+        .route(
+            "/author/resources/{id}",
+            get(resources::draft).post(resources::edit),
+        )
         .route(
             "/author/resources/{id}/versions",
             post(resources::upload).layer(DefaultBodyLimit::max(

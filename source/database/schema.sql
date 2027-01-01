@@ -794,6 +794,41 @@ BEGIN
     END IF;
     PERFORM category FROM market.products LIMIT 0;
     PERFORM version_id,slot,jpeg FROM market.gallery LIMIT 0;
+    IF to_regclass('market.author_drafts') IS NULL AND to_regclass('market.version_notes') IS NULL
+       AND to_regclass('market.download_totals') IS NULL THEN
+        CREATE TABLE market.author_drafts (
+            product_id uuid PRIMARY KEY REFERENCES market.products(id),
+            title text NOT NULL CHECK(char_length(title) BETWEEN 1 AND 100),
+            description text NOT NULL CHECK(char_length(description)<=2000),
+            category text NOT NULL CHECK(category IN ('scripts','maps','vehicles','graphics','tools','other'))
+        );
+        CREATE TABLE market.version_notes (
+            version_id uuid PRIMARY KEY REFERENCES market.versions(id),
+            title text NOT NULL CHECK(char_length(title) BETWEEN 1 AND 100),
+            description text NOT NULL CHECK(char_length(description)<=2000),
+            category text NOT NULL CHECK(category IN ('scripts','maps','vehicles','graphics','tools','other')),
+            label text NOT NULL CHECK(label ~ '^[A-Za-z0-9._+-]{0,32}$'),
+            changelog text NOT NULL CHECK(char_length(changelog)<=1000)
+        );
+        -- Прежние версии получают только известные метаданные; номера не выдумываем.
+        INSERT INTO market.version_notes(version_id,title,description,category,label,changelog)
+            SELECT v.id,p.title,p.description,p.category,'','' FROM market.versions v
+            JOIN market.products p ON p.id=v.product_id;
+        CREATE TRIGGER keep_version_notes BEFORE UPDATE OR DELETE OR TRUNCATE ON market.version_notes
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+        CREATE TABLE market.download_totals (
+            version_id uuid PRIMARY KEY REFERENCES market.versions(id),
+            total bigint NOT NULL CHECK(total>=0)
+        );
+        CREATE INDEX orders_seller_version ON market.orders(seller,version_id);
+    END IF;
+    PERFORM product_id,title,description,category FROM market.author_drafts LIMIT 0;
+    PERFORM version_id,title,description,category,label,changelog FROM market.version_notes LIMIT 0;
+    PERFORM version_id,total FROM market.download_totals LIMIT 0;
+    IF NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='market.version_notes'::regclass
+         AND tgname='keep_version_notes' AND tgenabled IN ('O','A')) THEN
+        RAISE EXCEPTION 'incomplete author cabinet' USING ERRCODE='NH002';
+    END IF;
     PERFORM account_id, display_name, bio_document, show_bio, version, updated_at FROM people.profiles LIMIT 0;
     PERFORM id, account_id, purpose, digest, expires_at, used_at FROM people.challenges LIMIT 0;
     PERFORM id, account_id, subject_hash, kind, auth_epoch, issued_at, idle_until,

@@ -103,50 +103,11 @@ impl Resources {
         title: &str,
         description: &str,
     ) -> Result<Uuid, Error> {
-        let title = title.trim();
-        let description = description.trim();
-        if !(1..=100).contains(&title.chars().count()) || title.chars().any(char::is_control) {
-            return Err(Error::Invalid(
-                "Заголовок должен содержать от 1 до 100 символов.",
-            ));
-        }
-        if description.chars().count() > 2000 || description.contains('\0') {
-            return Err(Error::Invalid(
-                "Описание должно содержать до 2000 символов.",
-            ));
-        }
+        let (title, description) = super::validate_text(title, description)?;
         let id = Uuid::now_v7();
         sqlx::query("INSERT INTO market.products (id, owner_id, title, description) VALUES ($1, $2, $3, $4)")
             .bind(id).bind(owner).bind(title).bind(description).execute(&mut **transaction).await?;
         Ok(id)
-    }
-
-    pub async fn owned(&self, owner: Uuid, page: Pagination) -> Result<Page<Resource>, Error> {
-        let (at, id, limit) = page.bounds();
-        let rows = sqlx::query_as(
-            "SELECT id, title, description, (extract(epoch FROM created_at) * 1000000)::bigint
-             FROM market.products WHERE owner_id = $1
-               AND ($2::bigint IS NULL OR (created_at, id) <
-                    (TIMESTAMPTZ 'epoch' + $2::bigint * interval '1 microsecond', $3::uuid))
-             ORDER BY created_at DESC, id DESC LIMIT $4",
-        )
-        .bind(owner)
-        .bind(at)
-        .bind(id)
-        .bind(limit)
-        .fetch_all(&self.0)
-        .await?;
-        Ok(Page::from_rows(rows, |(id, title, description, at)| {
-            (
-                Resource {
-                    id,
-                    title,
-                    description,
-                },
-                at,
-                id,
-            )
-        }))
     }
 
     pub async fn draft(&self, owner: Uuid, id: Uuid) -> Result<Resource, Error> {
@@ -168,8 +129,8 @@ impl Resources {
     ) -> Result<Page<Version>, Error> {
         let (at, id, limit) = page.bounds();
         let rows = sqlx::query_as(
-            "SELECT v.id, v.state, v.reason, (extract(epoch FROM v.created_at) * 1000000)::bigint
-             FROM market.versions v JOIN market.products p ON p.id = v.product_id
+            "SELECT v.id, v.state, v.reason,coalesce(n.label,''),coalesce(n.changelog,''),to_char(v.created_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI'),v.delivery='entitled', (extract(epoch FROM v.created_at) * 1000000)::bigint
+             FROM market.versions v JOIN market.products p ON p.id = v.product_id LEFT JOIN market.version_notes n ON n.version_id=v.id
              WHERE p.id = $1 AND p.owner_id = $2
                AND ($3::bigint IS NULL OR (v.created_at, v.id) <
                     (TIMESTAMPTZ 'epoch' + $3::bigint * interval '1 microsecond', $4::uuid))
@@ -182,9 +143,24 @@ impl Resources {
         .bind(limit)
         .fetch_all(&self.0)
         .await?;
-        Ok(Page::from_rows(rows, |(id, state, reason, at)| {
-            (Version { id, state, reason }, at, id)
-        }))
+        Ok(Page::from_rows(
+            rows,
+            |(id, state, reason, label, changelog, date, paid, at)| {
+                (
+                    Version {
+                        id,
+                        state,
+                        reason,
+                        label,
+                        changelog,
+                        date,
+                        paid,
+                    },
+                    at,
+                    id,
+                )
+            },
+        ))
     }
 
     /// Лимиты блокируются до записи файла и удерживаются до фиксации версии.
@@ -237,6 +213,16 @@ impl Resources {
         archive: &Archive,
         paid: bool,
     ) -> Result<(), Error> {
+        let found: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM market.products WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+        )
+        .bind(resource)
+        .bind(owner)
+        .fetch_optional(&mut **transaction)
+        .await?;
+        if found.is_none() {
+            return Err(Error::NotFound);
+        }
         let result = sqlx::query(
             "INSERT INTO market.versions (id, product_id, size_bytes, sha256, delivery)
              SELECT $1, p.id, $4, $5, $6 FROM market.products p WHERE p.id = $2 AND p.owner_id = $3",
@@ -335,11 +321,11 @@ impl Resources {
           .bind(version).bind(actor).bind(slot).fetch_optional(&self.0).await?.ok_or(Error::NotFound)
     }
 
-    pub async fn history(&self, id: Uuid) -> Result<Vec<(String, bool)>, Error> {
+    pub async fn history(&self, id: Uuid) -> Result<Vec<(String, bool, String, String)>, Error> {
         Ok(sqlx::query_as(
-            "SELECT to_char(published_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI'),state='published'
-          FROM market.versions WHERE product_id=$1 AND delivery='free' AND published_at IS NOT NULL
-          ORDER BY published_at DESC,id DESC LIMIT 50",
+            "SELECT to_char(published_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI:SS'),state='published',coalesce(n.label,''),coalesce(n.changelog,'')
+          FROM market.versions v LEFT JOIN market.version_notes n ON n.version_id=v.id WHERE product_id=$1 AND delivery='free' AND published_at IS NOT NULL
+          ORDER BY published_at DESC,v.id DESC LIMIT 50",
         )
         .bind(id)
         .fetch_all(&self.0)

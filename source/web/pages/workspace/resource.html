@@ -1,43 +1,71 @@
 {% extends "layouts/base.html" %}
 {% block title %}{{ resource.title }} · NEXUS HUB{% endblock %}
 {% block content %}
-  <p><a href="/author/resources">Ресурсы автора</a></p>
-  <h1>{{ resource.title }}</h1>
-  <p class="bio">{{ resource.description }}</p>
-  <h2>Новая версия</h2>
-  <p>ZIP до 16 МиБ. Поместите meta.xml в корень архива. После загрузки проверим структуру архива. В режиме local-structural антивирусная проверка не выполняется. В режиме required используется ClamAV.</p>
-  <form method="post" action="/author/resources/{{ resource.id }}/versions" enctype="multipart/form-data">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>ZIP-архив <input name="archive" type="file" accept=".zip,application/zip" required></label>
-    <label>Обложка и галерея (до 4 изображений) <input name="cover" type="file" multiple accept="image/png,image/jpeg"></label>
-    <small>JPEG или PNG до 3 МиБ, до 4096 × 4096. Первое изображение — обложка, остальные — галерея. Для каталога лучше 16:9.</small>
-    <button>Отправить на проверку</button>
-  </form>
-  {% if mock %}
-  <form method="post" action="/author/resources/{{ resource.id }}/mock-versions" enctype="multipart/form-data">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label>Платная версия <input name="archive" type="file" accept=".zip,application/zip" required></label>
-    <button>Предложить за 1 000 ₽ · Mock</button>
-  </form>
-  {% endif %}
-  <h2>Версии</h2>
-  {% if versions.items.is_empty() %}<p>Черновик. Файл ещё не загружен.</p>{% endif %}
-  {% for version in versions.items %}
-  <section class="resource-version" id="version-{{ version.id }}" data-state="{{ version.state }}">
-    {% if version.state == "quarantine" %}<p>Карантин. Обновите страницу для проверки статуса.</p>{% if version.reason != "" %}<p>{{ version.reason }}</p>{% endif %}
-    {% else if version.state == "pending_review" %}<p>Структура ZIP проверена. Ожидается решение модератора.</p>
-    {% else if version.state == "published" || version.state == "offered" %}
-    {% if version.state == "offered" %}<p>Предложение Mock · выдача закрыта</p>{% else %}
-    <p><a href="/resources/{{ resource.id }}">Опубликованная карточка</a></p>{% endif %}
-    <form method="post" action="/author/versions/{{ version.id }}/revoke">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>Причина отзыва <input name="reason" required maxlength="500"></label>
-      <button>Отозвать версию</button>
-    </form>
-    {% else if version.state == "rejected" %}<p>Отклонена. {{ version.reason }}</p>
-    {% else %}<p>Отозвана. {{ version.reason }}</p>{% endif %}
+<div class="catalog studio">
+  <a class="back" href="/author/resources">← Кабинет разработчика</a>
+  <div class="row"><div><h1>{{ resource.title }}</h1><p class="muted">{{ resource.category_name() }} · Multi Theft Auto</p></div><span class="status-chip" data-state="{{ resource.state }}">{{ resource.status() }}</span></div>
+  <div class="studio-metrics">
+    <div><small>Выдачи ZIP</small><strong>{{ resource.downloads }}</strong></div>
+    {% if mock %}<div><small>Покупки Mock</small><strong>{{ resource.sales }}</strong></div>{% endif %}
+    <div><small>Активная публикация</small><strong class="studio-value">{% if resource.live %}Есть{% else %}Нет{% endif %}</strong></div>
+  </div>
+  <div class="studio-tabs"><a href="#edit">Карточка</a><a href="#upload">Новая версия</a><a href="#versions">История версий</a></div>
+  <div class="studio-grid">
+    <section class="about" id="edit">
+      <h2>Карточка ресурса</h2>
+      <p class="muted">Изменения сохраняются в черновике. Публичная карточка обновится после одобрения новой версии.</p>
+      <form method="post" action="/author/resources/{{ resource.id }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Название <input name="title" maxlength="100" required value="{{ resource.title }}"></label>
+        <label>Категория <select name="category">{% for (key,name) in categories %}<option value="{{ key }}" {% if resource.category == *key %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+        <label>Описание <textarea name="description" maxlength="2000" rows="5">{{ resource.description }}</textarea></label>
+        <button>Сохранить черновик</button>
+      </form>
+    </section>
+    <section class="about" id="upload">
+      <h2>Новая версия</h2>
+      <p class="muted">ZIP до 16 МиБ, meta.xml в корне. Для публикации нужно одобрение модератора.</p>
+      <form method="post" action="/author/resources/{{ resource.id }}/versions" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>ZIP-архив <input name="archive" type="file" accept=".zip,application/zip" required></label>
+        <label>Номер версии <input name="label" maxlength="32" placeholder="1.0.0" pattern="[A-Za-z0-9._+\-]{1,32}" required></label>
+        <label>Что изменилось <textarea name="changelog" maxlength="1000" rows="3"></textarea></label>
+        <label>Обложка и галерея <input name="cover" type="file" multiple accept="image/png,image/jpeg"></label>
+        <small>До 4 JPEG/PNG по 3 МиБ, до 4096 × 4096. Первое изображение — обложка. Проверка AV: local-structural без антивируса, required — ClamAV.</small>
+        <button>Отправить на проверку</button>
+      </form>
+      {% if mock %}
+      <details class="studio-paid"><summary>Платная версия · Mock · 1 000 ₽</summary>
+      <form method="post" action="/author/resources/{{ resource.id }}/mock-versions" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>ZIP-архив <input name="archive" type="file" accept=".zip,application/zip" required></label>
+        <label>Номер версии <input name="label" maxlength="32" required></label>
+        <label>Что изменилось <textarea name="changelog" maxlength="1000" rows="3"></textarea></label>
+        <button>Отправить предложение Mock</button>
+      </form></details>
+      {% endif %}
+    </section>
+  </div>
+  <section class="about studio-panel" id="versions">
+    <h2>История версий</h2>
+    {% if versions.items.is_empty() %}<p>Черновик. Файл ещё не загружен.</p>{% endif %}
+    {% for version in versions.items %}
+    <section class="resource-version" id="version-{{ version.id }}" data-state="{{ version.state }}">
+      <div class="row"><div><h3>{% if version.label == "" %}Версия без номера{% else %}{{ version.label }}{% endif %}</h3><small>{{ version.date }} UTC · {% if version.paid %}Mock{% else %}Бесплатно{% endif %}</small></div><span class="status-chip" data-state="{{ version.state }}">{{ version.status() }}</span></div>
+      {% if version.changelog != "" %}<p class="bio">{{ version.changelog }}</p>{% endif %}
+      {% if version.state == "quarantine" %}<p>Карантин. Обновите страницу для проверки статуса.</p>{% if version.reason != "" %}<p>{{ version.reason }}</p>{% endif %}
+      {% else if version.state == "pending_review" %}<p>Структура ZIP проверена. Ожидается решение модератора.</p><small>В режиме local-structural антивирусная проверка не выполняется.</small>
+      {% else if version.state == "published" || version.state == "offered" %}
+      {% if version.state == "offered" %}<p>Предложение Mock · выдача закрыта</p>{% else %}<p><a href="/resources/{{ resource.id }}">Опубликованная карточка</a></p>{% endif %}
+      <details><summary>Отозвать версию</summary><form method="post" action="/author/versions/{{ version.id }}/revoke">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Причина отзыва <input name="reason" required maxlength="500"></label><button>Отозвать версию</button>
+      </form></details>
+      {% else if version.state == "rejected" %}<p>Отклонена. {{ version.reason }}</p>
+      {% else %}<p>Отозвана. {{ version.reason }}</p>{% endif %}
+    </section>
+    {% endfor %}
+    {% let list = versions %}{% include "partials/pagination.html" %}
   </section>
-  {% endfor %}
-  {% let list = versions %}
-  {% include "partials/pagination.html" %}
+</div>
 {% endblock %}

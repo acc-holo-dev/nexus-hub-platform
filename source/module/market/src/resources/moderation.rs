@@ -45,9 +45,9 @@ impl Resources {
         }
         let (at, id, limit) = page.bounds();
         let rows = sqlx::query_as(
-            "SELECT ARRAY(SELECT slot FROM market.gallery WHERE version_id=v.id ORDER BY slot), EXISTS(SELECT FROM market.covers WHERE version_id=v.id),v.delivery='entitled', v.id, p.title, p.description, u.key, COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
+            "SELECT ARRAY(SELECT slot FROM market.gallery WHERE version_id=v.id ORDER BY slot), EXISTS(SELECT FROM market.covers WHERE version_id=v.id),v.delivery='entitled', v.id, coalesce(n.title,p.title), coalesce(n.description,p.description), u.key, coalesce(n.category,p.category),coalesce(n.label,''),coalesce(n.changelog,''), COUNT(*) OVER (), EXTRACT(epoch FROM now() - MIN(v.created_at) OVER ())::bigint, (extract(epoch FROM v.created_at) * 1000000)::bigint
              FROM market.versions v JOIN market.products p ON p.id = v.product_id
-             JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current'
+             JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current' LEFT JOIN market.version_notes n ON n.version_id=v.id
              WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery IN ('free','entitled')
                AND ($2::bigint IS NULL OR (v.created_at, v.id) >
                     (TIMESTAMPTZ 'epoch' + $2::bigint * interval '1 microsecond', $3::uuid))
@@ -63,6 +63,9 @@ impl Resources {
                 title,
                 description,
                 author,
+                category,
+                label,
+                changelog,
                 remaining,
                 oldest_seconds,
                 at,
@@ -76,6 +79,9 @@ impl Resources {
                         title,
                         description,
                         author,
+                        category,
+                        label,
+                        changelog,
                         remaining,
                         oldest_seconds,
                     },
@@ -175,6 +181,8 @@ impl Resources {
                 }
                 sqlx::query("UPDATE market.versions SET state = CASE delivery WHEN 'free' THEN 'published' ELSE 'offered' END, reason = '', published_at = now() WHERE id = $1")
                     .bind(version).execute(&mut **tx).await?;
+                sqlx::query("UPDATE market.products p SET title=n.title,description=n.description,category=n.category FROM market.version_notes n WHERE n.version_id=$1 AND p.id=$2")
+                    .bind(version).bind(product).execute(&mut **tx).await?;
                 event(tx, version, actor, "approved", note).await?;
             }
             Review::Reject => {

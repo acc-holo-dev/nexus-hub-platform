@@ -128,7 +128,7 @@ def http_bytes(client, method, path, status, data=None, headers=None):
         connection.close()
 
 
-def upload(client, draft, archive, expected=303, paid=False, cover=None):
+def upload(client, draft, archive, expected=303, paid=False, cover=None, label=None, changelog=None):
     boundary = secrets.token_hex(18)
     body = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="csrf"\r\n\r\n'
@@ -141,6 +141,11 @@ def upload(client, draft, archive, expected=303, paid=False, cover=None):
         part = f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="cover"; filename="cover.png"\r\nContent-Type: image/png\r\n\r\n'
         for image in (cover if isinstance(cover,list) else [cover]):
             body = body.removesuffix(end) + part.encode() + image + end
+    for name,value in (("label",label),("changelog",changelog)):
+        if value is not None:
+            end=f"\r\n--{boundary}--\r\n".encode()
+            part=f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'
+            body=body.removesuffix(end)+part.encode()+value.encode()+end
     headers, _ = http_bytes(
         client, "POST", draft + ("/mock-versions" if paid else "/versions"), expected, body,
         {"Content-Type": f"multipart/form-data; boundary={boundary}", "Origin": f"http://127.0.0.1:{client.port}"},
@@ -324,7 +329,8 @@ def publish(port, mailbox, environment, postgres):
     upload(author, draft, payload, expected=422, cover=b"x" * (3 * 1024 * 1024 + 1))
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
     upload(author,draft,payload,expected=422,cover=[png]*5)
-    version = upload(author, draft, payload, cover=[png,png])
+    upload(author,draft,payload,expected=422,label="неверно")
+    version = upload(author, draft, payload, cover=[png,png],label="1.0.0",changelog="Первый выпуск")
     pending = wait_state(author, draft, version, "pending_review")
     headers, preview = http_bytes(moderator, "GET", f"/covers/{version}", 200)
     assert headers["Content-Type"] == "image/jpeg" and preview.startswith(bytes.fromhex("ffd8"))
@@ -471,6 +477,19 @@ def publish(port, mailbox, environment, postgres):
     assert f"/covers/{version}" in guest.get(public)
     assert http_bytes(guest, "GET", f"/covers/{version}", 200)[1] == preview
     assert TITLE in guest.get("/market?q=mta&sort=old&category=scripts")
+    assert "1.0.0" in guest.get(public) and "Первый выпуск" in guest.get(public)
+    before=postgres.sql(f"SELECT coalesce((SELECT total FROM market.download_totals WHERE version_id='{version}'),0)")
+    http_bytes(guest,"HEAD",public+"/download",200)
+    assert postgres.sql(f"SELECT coalesce((SELECT total FROM market.download_totals WHERE version_id='{version}'),0)")==before
+    http_bytes(guest,"GET",public+"/download",200)
+    assert int(postgres.sql(f"SELECT total FROM market.download_totals WHERE version_id='{version}'"))==int(before)+1
+    edit={"title":"Обновлённый MTA","description":"Новые данные","category":"maps","csrf":csrf(author,draft)}
+    moderator.post(draft,dict(edit,csrf=csrf(moderator,"/author/resources")),404)
+    author.post(draft,dict(edit,csrf="invalid"),403)
+    author.post(draft,edit)
+    assert "Обновлённый MTA" in author.get(draft)
+    assert TITLE in guest.get(public) and "Обновлённый MTA" not in guest.get(public)
+
     assert TITLE not in guest.get("/market?category=maps")
     assert TITLE in guest.get("/profile/alice")
     assert http_bytes(guest,"GET",f"/covers/{version}/2",200)[1] == preview
@@ -534,16 +553,23 @@ def publish(port, mailbox, environment, postgres):
     wait_state(author, draft, version, "revoked")
     hidden(guest, public, version)
     assert TITLE not in guest.get("/profile/alice")
-    replacement=upload(author,draft,zip_fixture(True,seed=701),cover=[png,png])
+    replacement=upload(author,draft,zip_fixture(True,seed=701),cover=[png,png],label="1.1.0",changelog="Обновление карты")
     wait_state(author,draft,replacement,"pending_review")
+    assert "Обновлённый MTA" in moderator.get("/admin/moderation")
+    author.post(draft,dict(edit,title="Следующий черновик"))
+    assert "Следующий черновик" not in moderator.get("/admin/moderation")
     moderator.post(f"/admin/moderation/{replacement}/decision",decision)
     history=guest.get(public)
+    assert "Обновлённый MTA" in history and "Следующий черновик" not in history
+    assert "1.1.0" in history and "Обновление карты" in history
+    assert "Обновлённый MTA" in guest.get("/market?category=maps")
+
     assert "Текущая версия" in history and "Архивная · недоступна" in history
     http_bytes(guest,"GET",f"/covers/{version}/2",404)
     http_bytes(guest,"GET",f"/files/{version}",404)
     author.post(f"/author/versions/{replacement}/revoke",{"reason":"Проверка истории","csrf":csrf(author,draft)})
     hidden(guest,public,replacement)
-    print("PASS withdrawal blocks catalog, card, download and direct GET/HEAD", flush=True)
+    print("PASS author draft, immutable moderation snapshot, version notes, GET-only statistics and withdrawal", flush=True)
     return (public, draft, version, author.cookies)
 
 
