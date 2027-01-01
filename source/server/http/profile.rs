@@ -91,6 +91,7 @@ pub async fn public(
     State(app): State<App>,
     Path(username): Path<String>,
     headers: HeaderMap,
+    Query(page): Query<Pagination>,
 ) -> Result<Response, AppError> {
     let profile = app
         .people
@@ -103,6 +104,13 @@ pub async fn public(
     }
     Ok(view::render(
         StatusCode::OK,
-        view::Public { shell, profile },
+        view::Public {
+            resources: app
+                .resources
+                .catalog(page, "", false, "", &profile.username)
+                .await?,
+            shell,
+            profile,
+        },
     ))
 }

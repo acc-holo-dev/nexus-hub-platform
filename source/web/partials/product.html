@@ -1,0 +1,9 @@
+      <article class="product">
+        <a href="/resources/{{ resource.id }}">
+          {% include "partials/cover.html" %}
+          <h2>{{ resource.title }}</h2>
+          <span class="category-name">{{ resource.category_name() }}</span>
+        </a>
+        <div class="byline"><a href="/profile/{{ resource.author }}">@{{ resource.author }}</a><span>{{ resource.published }}</span></div>
+        <div class="price"><strong>Бесплатно</strong><span>ZIP · {{ resource.size }}</span></div>
+      </article>

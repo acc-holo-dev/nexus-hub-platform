@@ -86,3 +86,20 @@ if (typeof finder.showModal === "function") {
     }
   });
 }
+
+// Ссылки открывают исходное изображение без JavaScript.
+const gallery = document.querySelector(".gallery");
+if (gallery) {
+  const poster = document.querySelector(".artwork img.poster");
+  gallery.addEventListener("click", event => {
+    const link = event.target.closest("a");
+    if (!link || !poster || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    poster.src = link.href;
+    poster.alt = link.querySelector("img").alt;
+    for (const item of gallery.querySelectorAll("a")) {
+      if (item === link) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
+  });
+}

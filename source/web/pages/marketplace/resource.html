@@ -5,7 +5,14 @@
   <a class="back" href="/market">← Каталог MTA</a>
   <h1>{{ resource.title }}</h1>
   <div class="listing">
-    <div class="artwork">{% include "partials/cover.html" %}</div>
+    <div class="artwork">{% include "partials/cover.html" %}
+      {% if !slots.is_empty() %}
+      <div class="gallery">
+        {% if resource.covered %}<a aria-current="true" href="/covers/{{ resource.version }}"><img src="/covers/{{ resource.version }}" alt="Обложка" loading="lazy"></a>{% endif %}
+        {% for slot in slots %}<a href="/covers/{{ resource.version }}/{{ slot }}"><img src="/covers/{{ resource.version }}/{{ slot }}" alt="Изображение {{ slot }}" loading="lazy"></a>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
     <aside class="download">
       <h2>Бесплатно</h2>
       <a class="button" href="/resources/{{ resource.id }}/download">
@@ -13,13 +20,21 @@
       </a>
       <dl>
         <div><dt>Автор</dt><dd><a href="/profile/{{ resource.author }}">@{{ resource.author }}</a></dd></div>
+        <div><dt>Категория</dt><dd>{{ resource.category_name() }}</dd></div>
         <div><dt>Игра</dt><dd>Multi Theft Auto</dd></div>
         <div><dt>Опубликовано</dt><dd>{{ resource.published }}</dd></div>
         <div><dt>Размер ZIP</dt><dd>{{ resource.size }}</dd></div>
       </dl>
       <small>Проверяйте архив перед использованием. В режиме local-structural антивирусная проверка не выполняется. В режиме required используется ClamAV.</small>
     </aside>
-    <section class="about"><h2>Описание</h2><p class="bio">{{ resource.description }}</p></section>
+    <div class="details-stack">
+      <section class="about"><h2>Описание</h2><p class="bio">{{ resource.description }}</p></section>
+      <section class="about"><h2>История версий</h2>
+      {% for (date,current) in history %}
+        <div class="history-entry"><span>{{ date }} UTC</span>{% if current %}<strong>Текущая версия</strong>{% else %}<span>Архивная · недоступна</span>{% endif %}</div>
+      {% endfor %}
+      </section>
+    </div>
   </div>
 </div>
 {% endblock %}

@@ -10,31 +10,28 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input type="search" name="q" value="{{ query }}" maxlength="100" aria-label="Поиск по названию, описанию или автору" placeholder="Название, описание или автор">
       </label>
+      <select name="category" aria-label="Категория">
+        <option value="">Все категории</option>
+        {% for (key,name) in categories %}<option value="{{ key }}" {% if category.as_str() == *key %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
       <select name="sort" aria-label="Порядок публикаций">
         <option value="new">Сначала новые</option>
         <option value="old" {% if oldest %}selected{% endif %}>Сначала старые</option>
       </select>
       <button>Найти</button>
     </form>
-    {% if query != "" || oldest %}<p><a href="/market">Сбросить фильтры</a></p>{% endif %}
+    {% if query != "" || oldest || category != "" %}<p><a href="/market">Сбросить фильтры</a></p>{% endif %}
     {% if resources.items.is_empty() %}
       {% if query != "" %}<p>По вашему запросу ничего не найдено. Попробуйте другое название или логин автора.</p>
       {% else %}<p>Опубликованных ресурсов пока нет.</p>{% endif %}
     {% endif %}
     <div class="shelf">
     {% for resource in resources.items %}
-      <article class="product">
-        <a href="/resources/{{ resource.id }}">
-          {% include "partials/cover.html" %}
-          <h2>{{ resource.title }}</h2>
-        </a>
-        <div class="byline"><a href="/profile/{{ resource.author }}">@{{ resource.author }}</a><span>{{ resource.published }}</span></div>
-        <div class="price"><strong>Бесплатно</strong><span>ZIP · {{ resource.size }}</span></div>
-      </article>
+      {% include "partials/product.html" %}
     {% endfor %}
     </div>
     {% if let Some(cursor) = resources.next %}
-      <a class="button" rel="next" href="?after={{ cursor }}{% if query != "" %}&amp;q={{ encoded }}{% endif %}{% if oldest %}&amp;sort=old{% endif %}">Следующая страница</a>
+      <a class="button" rel="next" href="?after={{ cursor }}{% if query != "" %}&amp;q={{ encoded }}{% endif %}{% if oldest %}&amp;sort=old{% endif %}{% if category != "" %}&amp;category={{ category }}{% endif %}">Следующая страница</a>
     {% endif %}
   </div>
 {% endblock %}
