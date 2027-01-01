@@ -94,4 +94,5 @@ pub async fn shell(
         Err(error) => Err(error),
     }
 }
+pub mod finance;
 pub mod payouts;

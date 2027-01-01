@@ -110,3 +110,10 @@ NEXUS_MOCK_PAYOUT принимает paid (по умолчанию), declined, t
     SELECT * FROM money.reconciliation WHERE NOT matched;
     SELECT id,order_id,state FROM money.payouts WHERE state IN ('review','pending');
     UPDATE ops.finance_mode SET mode='normal' WHERE singleton;
+
+## Финансовая приёмка
+
+Снимите NEXUS_DATABASE_URL. Запуск из корня без Docker создаёт только одноразовые кластеры и удаляет их после проверки. Нужны Rust, Python 3 и нативные бинарники PostgreSQL. [Протокол и ограничения](finance/demo.md).
+
+    ./startup.sh finance-demo "$(pg_config --bindir)"
+    startup.cmd finance-demo "C:\Program Files\PostgreSQL\17\bin"

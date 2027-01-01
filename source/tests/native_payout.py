@@ -9,6 +9,7 @@ import uuid
 from native_accounts import (WINDOWS, PASSWORD, Client, NativePostgres, csrf, form_value,
                              free_port, login, register, site)
 from native_checkout import publish
+from finance_acceptance import restore, verify
 
 PATH = "/cabinet/payouts"
 
@@ -52,10 +53,21 @@ def exercise(base, pg):
             login(client, name)
         for table in ("publication_moderators", "refund_reviewers"):
             pg.sql(f"INSERT INTO ops.{table}(account_id) SELECT account_id FROM people.usernames WHERE key='carol'")
-        publish(seller, mod, True)
+        pg.sql("INSERT INTO ops.finance_owners SELECT account_id FROM people.usernames WHERE key='carol'")
+        _, free = publish(seller, mod, False)
+        _, paid = publish(seller, mod, True)
         page = buyer.get("/market/mock")
         form = {k: form_value(page, k) for k in ("csrf", "version", "client_key", "bps", "accept")}
-        a, b = [buyer.post("/checkout", dict(form, client_key=uuid.uuid4())).split("/")[-1] for _ in range(2)]
+    env.update(NEXUS_MOCK_OUTCOME="offline")
+    with site(port, env, base / "offline.log"):
+        buyer.post("/checkout", form, 503)
+        assert pg.sql("SELECT count(*) FROM mock.receipts") == b"0"
+    env.update(NEXUS_MOCK_OUTCOME="success")
+    with site(port, env, base / "online.log"):
+        a = buyer.post("/checkout", form).split("/")[-1]
+        b = buyer.post("/checkout", dict(form, client_key=uuid.uuid4())).split("/")[-1]
+        assert buyer.post("/checkout", form).endswith(a)
+        assert pg.sql("SELECT count(*) FROM market.settlements") == b"2"
         token = csrf(seller, PATH)
         change("mock-a")
         quote(b, 409)
@@ -74,6 +86,10 @@ def exercise(base, pg):
         quote(a, 409)
         ticket = quote(b)
         seller.post(PATH, dict(ticket, password="invalid"), 401)
+        # Только в одноразовой БД моделируем расхождение реестра.
+        pg.sql("ALTER TABLE mock.refunds DISABLE TRIGGER keep_refunds; CREATE TABLE public.saved AS SELECT * FROM mock.refunds; DELETE FROM mock.refunds")
+        seller.post(PATH, ticket, 409)
+        pg.sql("INSERT INTO mock.refunds SELECT * FROM public.saved; DROP TABLE public.saved; ALTER TABLE mock.refunds ENABLE TRIGGER keep_refunds")
         seller.post(PATH, ticket)
         assert balance("hold") == 90000 and balance("reserved") == 0
         assert pg.sql("SELECT state FROM money.payouts WHERE state<>'quote'") == b"declined"
@@ -96,14 +112,14 @@ def exercise(base, pg):
         assert pg.sql("SELECT count(*) FROM mock.transfers WHERE outcome='paid'") == b"1"
         assert pg.sql("SELECT count(*) FROM money.reconciliation WHERE NOT matched") == b"1"
         mode("recovery")
-    pg.stop()
-    pg.start()
+    recovery = restore(base, pg, env)
     with site(port, env, base / "recover.log"):
         quote(b, 409)
         buyer.post("/checkout", dict(form, client_key=uuid.uuid4()), 503)
         assert balance("settlement") == 2680 and balance("acquiring") == 7320
         assert balance("commission") == 10000 and balance("reserved") == balance("hold") == 0
         assert pg.sql("SELECT count(*),bool_and(matched) FROM money.reconciliation") == b"6|t"
+        verify(pg, mod, buyer, Client(port), free, paid, recovery)
         print("PASS A+B: gross 200000, refunds 100000, transfer 90000, acquiring 7320, net 2680. All 6 operations matched", flush=True)
         mode("normal")
         approve(claim(b, 100000))

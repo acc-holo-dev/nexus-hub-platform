@@ -645,6 +645,25 @@ BEGIN
     PERFORM available FROM money.payable LIMIT 0;
     PERFORM kind,key,matched FROM money.reconciliation LIMIT 0;
 
+    IF to_regclass('ops.finance_owners') IS NULL AND to_regclass('ops.finance_access') IS NULL THEN
+        CREATE TABLE ops.finance_owners(account_id uuid PRIMARY KEY REFERENCES people.accounts(id));
+        CREATE TABLE ops.finance_access (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+            actor uuid NOT NULL REFERENCES people.accounts(id),
+            operation text NOT NULL CHECK(operation IN ('view','export')),
+            allowed boolean NOT NULL,
+            recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        );
+        CREATE TRIGGER keep_finance_access BEFORE UPDATE OR DELETE OR TRUNCATE ON ops.finance_access
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+    END IF;
+    PERFORM account_id FROM ops.finance_owners LIMIT 0;
+    PERFORM actor,operation,allowed,recorded_at FROM ops.finance_access LIMIT 0;
+    IF NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='ops.finance_access'::regclass
+        AND tgname='keep_finance_access' AND tgenabled IN ('O','A')) THEN
+        RAISE EXCEPTION 'incomplete owner audit' USING ERRCODE='NH002';
+    END IF;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;
