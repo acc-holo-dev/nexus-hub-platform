@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 nexus-foundation = { path = "../foundation" }
-sqlx.workspace = true
+sqlx = { workspace = true, features = ["derive"] }
 uuid.workspace = true
 
 [dev-dependencies]
