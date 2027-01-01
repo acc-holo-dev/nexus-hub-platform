@@ -39,6 +39,7 @@ pub struct Line {
 }
 
 pub enum Effect<'a> {
+    Compensation,
     Sale,
     Release,
     Reserve,
@@ -61,6 +62,7 @@ pub async fn post(
         return Err(Error::Invalid);
     }
     let (kind, original, actor, reason) = match effect {
+        Effect::Compensation => ("mock_compensation", None, None, None),
         Effect::Sale => ("mock_sale", None, None, None),
         Effect::Release => ("mock_release", None, None, None),
         Effect::Reserve => ("mock_reserve", None, None, None),

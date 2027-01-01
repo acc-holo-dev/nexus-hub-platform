@@ -40,9 +40,9 @@ def exercise(base, pg):
                                                          client_key=key, reason="Возврат"))
         return pg.sql(f"SELECT id FROM market.refunds WHERE client_key='{key}'").decode()
 
-    def resolve(case, action="approve"):
-        mod.post(f"/admin/disputes/{case}/resolve", dict(csrf=csrf(mod, "/admin/disputes"),
-                                                       action=action, reason="Подтверждено"))
+    def resolve(case, action="approve", status=303):
+        mod.post(f"/admin/disputes/{case}/resolve", dict(csrf=csrf(mod, "/cabinet"),
+                                                       action=action, reason="Подтверждено"), status)
 
     def balance(bucket):
         return int(pg.sql(f"SELECT amount_minor FROM money.balance_snapshots JOIN money.accounts ON id=account_id WHERE bucket='{bucket}'"))
@@ -125,9 +125,19 @@ def exercise(base, pg):
         verify(pg, mod, buyer, Client(port), free, paid, recovery)
         print("PASS A+B: gross 200000, refunds 100000, transfer 90000, acquiring 7320, net 2680. All 6 operations matched", flush=True)
         mode("normal")
-        resolve(claim(b, 100000))
+        after = claim(b, 100000)
+        resolve(after)
         assert pg.sql(f"SELECT state FROM market.refunds WHERE order_id='{b}'") == b"review"
         assert pg.sql("SELECT count(*) FROM mock.refunds") == b"2"
+        pg.sql("DELETE FROM ops.finance_owners")
+        resolve(after, "compensate", 404)
+        pg.sql("INSERT INTO ops.finance_owners SELECT account_id FROM people.usernames WHERE key='carol'")
+        resolve(after, "compensate")
+        resolve(after, "compensate")
+        resolve(after, "dismiss", 409)
+        assert pg.sql(f"SELECT revoked_at IS NOT NULL FROM market.entitlements WHERE order_id='{b}'") == b"t"
+        assert balance("provider_due") == balance("compensation") == 100000
+        assert balance("hold") == 0 and balance("settlement") == 2680
         third = buyer.post("/checkout", dict(form, client_key=uuid.uuid4())).split("/")[-1]
         pg.sql("UPDATE market.settlements SET paid_at=now()-interval '15 days'")
         blocked = quote(third)
@@ -165,6 +175,61 @@ def exercise(base, pg):
         assert pg.sql("SELECT count(*) FROM money.payout_shortfalls") == b"0"
         assert pg.sql("SELECT count(*) FROM money.reconciliation WHERE NOT matched") == b"0"
         print("PASS partial dispute hold, restart, rejection, bank refund and payout replay", flush=True)
+        denied = claim(partial, 20000)
+        resolve(denied)
+        resolve(denied, "dismiss")
+        resolve(denied, "dismiss")
+        bank = claim(partial, 10000)
+        resolve(bank, "bank_open")
+        resolve(bank, "bank_paid")
+        resolve(bank, "dismiss", 409)
+        resolve(bank, "compensate")
+        assert balance("provider_due") == balance("compensation") == 110000
+        assert pg.sql(f"SELECT revoked_at IS NULL FROM market.entitlements WHERE order_id='{partial}'") == b"t"
+
+        # Временная БД воспроизводит правило до #43 только для одной выплаты.
+        legacy = buyer.post("/checkout", dict(form, client_key=uuid.uuid4())).split("/")[-1]
+        pg.sql("UPDATE market.settlements SET paid_at=now()-interval '15 days'")
+        old_case = claim(legacy, 30000)
+        pg.sql(f"""ALTER VIEW money.payable RENAME TO current_payable;
+            CREATE VIEW money.payable AS SELECT id,seller,title,63000::bigint AS available
+            FROM market.orders WHERE id='{legacy}'""")
+        seller.post(PATH, quote(legacy))
+        pg.sql("DROP VIEW money.payable; ALTER VIEW money.current_payable RENAME TO payable")
+        resolve(old_case, "reject")
+        assert balance("hold") == 27000
+        panel = "/admin/finance"
+        url = panel + "/correct"
+        assert legacy in mod.get(panel)
+        fix = dict(order=legacy, amount=27000, csrf=csrf(mod, panel), reason="Сверено")
+        buyer.post(url, dict(fix, csrf=form["csrf"]), 404)
+        mod.post(url, dict(fix, csrf="bad"), 403)
+        mod.post(url, dict(fix, amount=27001), 409)
+        mode("recovery")
+        mod.post(url, fix, 409)
+        mode("normal")
+        # Моделируем расхождение обязательств при совпавших квитанциях.
+        # Меняем только проекцию на одноразовой БД.
+        pg.sql("ALTER VIEW money.seller_mismatches RENAME TO valid_sellers; CREATE VIEW money.seller_mismatches AS SELECT gen_random_uuid() AS seller")
+        mod.post(url, fix, 409)
+        pg.sql("DROP VIEW money.seller_mismatches; ALTER VIEW money.valid_sellers RENAME TO seller_mismatches")
+
+        def correct(_):
+            return Client(port, mod.cookies.copy()).post(url, fix, (303, 409))
+        with ThreadPoolExecutor(2) as pool:
+            assert list(pool.map(correct, range(2))).count(panel) == 1
+        assert pg.sql("SELECT amount FROM money.corrections") == b"27000"
+        assert pg.sql(f"SELECT sum(amount) FROM mock.transfers WHERE order_id='{legacy}'") == b"90000"
+        assert balance("hold") == balance("available") == balance("reserved") == 0
+    with site(port, env, base / "final.log"):
+        mod.post(url, fix, 409)
+        report = mod.get(panel)
+        assert legacy not in report and "Расхождения остатков — 0" in report
+        assert "Расхождения реестра — 0" in report and "Ожидают сверки — 0" in report
+        assert pg.sql("SELECT count(*) FROM money.payout_shortfalls") == b"0"
+        assert pg.sql("SELECT count(*) FROM money.reconciliation WHERE kind='correction' AND matched") == b"1"
+        assert pg.sql("SELECT count(*) FROM money.journal WHERE effect_kind='mock_compensation'") == b"2"
+        print("PASS post-transfer decisions, concurrent correction and final reconciliation", flush=True)
         unsupported = buyer.post("/checkout", dict(form, client_key=uuid.uuid4())).split("/")[-1]
         pg.sql("UPDATE market.settlements SET paid_at=now()-interval '15 days'")
         blocked = quote(unsupported)

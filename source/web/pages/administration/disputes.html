@@ -22,6 +22,11 @@
           {% else if state == "bank" %}
           <option value="bank_paid">Банк подтвердил возмещение</option>
           <option value="bank_denied">Банк отказал</option>
+          {% else if state == "after" || state == "bank_after" %}
+          <option value="compensate">После выплаты · компенсация площадкой Mock (владелец)</option>
+          {% if state == "after" %}
+          <option value="dismiss">После выплаты · отклонить спор (владелец)</option>
+          {% endif %}
           {% else %}
           <option value="reconcile">Сверить исполнение без повторной отправки</option>
           {% endif %}

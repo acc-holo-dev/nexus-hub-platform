@@ -217,7 +217,14 @@ def exercise(base, pg, relay):
             delivery.result()
         once(pg, 3)
         buyer.post("/checkout", dict(fresh, client_key=uuid.uuid4()), 504)
-        once(pg, 3)
+        # Нет callback, повторной покупки и перезапуска.
+        deadline = time.monotonic() + 35
+        while pg.sql("SELECT count(*) FROM market.settlements") != b"4":
+            assert time.monotonic() < deadline, "automatic Mock recovery"
+            time.sleep(.5)
+        once(pg, 4)
+        assert newer in buyer.get("/cabinet/library")
+        print("PASS automatic order recovery without restart", flush=True)
     with site(port, env, base / "reconcile.log"):
         once(pg, 4)
         assert version not in buyer.get("/cabinet/library")

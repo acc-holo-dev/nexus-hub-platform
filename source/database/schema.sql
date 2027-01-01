@@ -662,6 +662,96 @@ BEGIN
     PERFORM available FROM money.payable LIMIT 0;
     PERFORM kind,key,matched FROM money.reconciliation LIMIT 0;
 
+    -- #45. Одна дополнительная операция только по подтверждённому остатку.
+    IF to_regclass('money.corrections') IS NULL THEN
+        ALTER TABLE mock.notifications ADD COLUMN received_at timestamptz NOT NULL DEFAULT now();
+        CREATE TABLE money.corrections (
+            order_id uuid PRIMARY KEY REFERENCES market.settlements(order_id),
+            id uuid UNIQUE NOT NULL REFERENCES mock.transfers(id),
+            actor uuid NOT NULL REFERENCES people.accounts(id),
+            destination uuid NOT NULL REFERENCES money.destinations(id),
+            reason text NOT NULL CHECK(length(btrim(reason)) BETWEEN 1 AND 500),
+            amount bigint NOT NULL CHECK(amount>0),
+            released uuid UNIQUE NOT NULL REFERENCES money.journal(id),
+            reserved uuid UNIQUE NOT NULL REFERENCES money.journal(id),
+            completed uuid UNIQUE NOT NULL REFERENCES money.journal(id),
+            recorded_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TRIGGER keep_corrections BEFORE UPDATE OR DELETE OR TRUNCATE ON money.corrections
+            FOR EACH STATEMENT EXECUTE FUNCTION money.reject_change();
+        ALTER TABLE money.accounts DROP CONSTRAINT accounts_check;
+        ALTER TABLE money.accounts ADD CONSTRAINT accounts_check CHECK ((owner_kind,bucket,normal_side) IN (
+            ('provider','settlement','debit'), ('seller','hold','credit'), ('seller','available','credit'),
+            ('seller','reserved','credit'), ('platform','commission','credit'), ('platform','acquiring','debit'),
+            ('platform','compensation','debit'), ('platform','provider_due','credit')));
+        ALTER TABLE money.journal DROP CONSTRAINT journal_effect_kind_check;
+        ALTER TABLE money.journal ADD CONSTRAINT journal_effect_kind_check CHECK(effect_kind IN
+            ('mock_sale','mock_fee','mock_reversal','mock_release','mock_reserve','mock_transfer','mock_compensation'));
+        CREATE FUNCTION money.check_compensation() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.length<>2 OR (SELECT count(*) FROM money.postings p JOIN money.accounts a ON a.id=p.account_id
+                WHERE p.journal_id=NEW.id AND (a.bucket,p.side) IN (('compensation','debit'),('provider_due','credit')))<>2
+                OR NOT EXISTS(SELECT FROM market.refunds r JOIN money.postings p ON p.journal_id=r.journal_id
+                    WHERE r.journal_id=NEW.id AND r.amount=p.amount_minor AND r.decision='compensate') THEN
+                RAISE EXCEPTION 'invalid platform compensation' USING ERRCODE='NH105';
+            END IF;
+            RETURN NULL;
+        END $$;
+        CREATE CONSTRAINT TRIGGER compensation_direction AFTER INSERT ON money.journal
+            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.effect_kind='mock_compensation')
+            EXECUTE FUNCTION money.check_compensation();
+        ALTER VIEW money.reconciliation RENAME TO original_reconciliation;
+        CREATE VIEW money.reconciliation AS
+            SELECT * FROM money.original_reconciliation r WHERE kind<>'transfer'
+                OR NOT EXISTS(SELECT FROM money.corrections c WHERE c.id=r.key)
+            UNION ALL
+            SELECT 'correction',c.id,c.order_id,c.amount,t.amount,'paid',t.outcome,
+                coalesce((c.order_id,c.amount,c.destination,'paid')=(t.order_id,t.amount,t.destination,t.outcome),false)
+            FROM money.corrections c LEFT JOIN mock.transfers t ON t.id=c.id;
+        CREATE OR REPLACE VIEW money.payout_shortfalls AS
+            SELECT p.order_id, o.amount-o.fee-p.amount-r.net AS outstanding
+            FROM money.payouts p JOIN market.orders o ON o.id=p.order_id
+            CROSS JOIN LATERAL (
+                SELECT coalesce(sum(f.amount-f.fee),0)::bigint AS net FROM market.refunds f
+                JOIN money.journal j ON j.id=f.journal_id
+                WHERE f.order_id=p.order_id AND f.state='paid' AND j.effect_kind='mock_reversal'
+            ) r
+            WHERE p.state='paid' AND o.amount-o.fee-p.amount>r.net
+            AND NOT EXISTS(SELECT FROM money.corrections c WHERE c.order_id=p.order_id)
+            AND NOT EXISTS(SELECT FROM market.refunds f WHERE f.order_id=p.order_id AND f.state NOT IN ('paid','rejected'));
+        -- Сверка экономического остатка независимо от построения снимков журнала.
+        CREATE VIEW money.seller_mismatches AS
+            WITH returned AS (
+                SELECT r.order_id,sum(r.amount-r.fee) AS net FROM market.refunds r
+                JOIN money.journal j ON j.id=r.journal_id AND j.effect_kind='mock_reversal'
+                WHERE r.state='paid' GROUP BY r.order_id
+            ), expected AS (
+                SELECT o.seller,sum(o.amount-o.fee-coalesce(r.net,0)-coalesce(p.amount,0)-coalesce(c.amount,0)) AS held,
+                    sum(CASE WHEN p.state IN ('pending','review') THEN p.amount ELSE 0 END) AS reserved
+                FROM market.orders o JOIN market.settlements s ON s.order_id=o.id
+                LEFT JOIN returned r ON r.order_id=o.id
+                LEFT JOIN money.payouts p ON p.order_id=o.id AND p.state IN ('paid','pending','review')
+                LEFT JOIN money.corrections c ON c.order_id=o.id GROUP BY o.seller
+            ), actual AS (
+                SELECT a.owner_id AS seller,sum(b.amount_minor) FILTER(WHERE a.bucket='hold') AS held,
+                    sum(b.amount_minor) FILTER(WHERE a.bucket='reserved') AS reserved,
+                    sum(b.amount_minor) FILTER(WHERE a.bucket='available') AS available
+                FROM money.accounts a JOIN money.balance_snapshots b ON b.account_id=a.id
+                WHERE a.owner_kind='seller' GROUP BY a.owner_id
+            )
+            SELECT seller FROM expected e FULL JOIN actual a USING(seller)
+            WHERE coalesce(e.held,0)<>coalesce(a.held,0) OR coalesce(e.reserved,0)<>coalesce(a.reserved,0)
+                OR coalesce(a.available,0)<>0;
+    END IF;
+    PERFORM seller FROM money.seller_mismatches LIMIT 0;
+    PERFORM received_at FROM mock.notifications LIMIT 0;
+    PERFORM completed,actor,reason FROM money.corrections LIMIT 0;
+    IF (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
+        ((tgrelid='money.corrections'::regclass AND tgname='keep_corrections') OR
+        (tgrelid='money.journal'::regclass AND tgname='compensation_direction'))) <> 2 THEN
+        RAISE EXCEPTION 'incomplete adjustment protection' USING ERRCODE='NH002';
+    END IF;
+
     IF to_regclass('ops.finance_owners') IS NULL AND to_regclass('ops.finance_access') IS NULL THEN
         CREATE TABLE ops.finance_owners(account_id uuid PRIMARY KEY REFERENCES people.accounts(id));
         CREATE TABLE ops.finance_access (

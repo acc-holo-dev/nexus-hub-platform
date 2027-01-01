@@ -30,6 +30,8 @@ struct Report {
     net: i64,
     held: i64,
     review: i64,
+    due: i64,
+    gaps: Vec<(uuid::Uuid, i64)>,
 }
 
 pub async fn page(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
@@ -99,10 +101,14 @@ async fn report(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let balances = nexus_money::finance::ledger::discrepancies(&mut tx)
-        .await
-        .map_err(|_| AppError::Store)?
-        .len() as i64;
+    let sellers: i64 = sqlx::query_scalar("SELECT count(*) FROM money.seller_mismatches")
+        .fetch_one(&mut *tx)
+        .await?;
+    let balances = sellers
+        + nexus_money::finance::ledger::discrepancies(&mut tx)
+            .await
+            .map_err(|_| AppError::Store)?
+            .len() as i64;
     let (net, held) = sqlx::query_as(
         "SELECT coalesce(sum(amount_minor) FILTER(WHERE bucket='settlement'),0)::bigint,
  coalesce(sum(amount_minor) FILTER(WHERE bucket IN ('hold','available','reserved')),0)::bigint
@@ -110,6 +116,12 @@ async fn report(
     )
     .fetch_one(&mut *tx)
     .await?;
+    let gaps = sqlx::query_as(
+        "SELECT order_id,outstanding FROM money.payout_shortfalls ORDER BY order_id",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let due=sqlx::query_scalar("SELECT coalesce(sum(amount_minor),0)::bigint FROM money.balance_snapshots JOIN money.accounts ON id=account_id WHERE bucket='provider_due'").fetch_one(&mut *tx).await?;
     let review=sqlx::query_scalar("SELECT (SELECT count(*) FROM market.refunds WHERE state IN ('review','unknown'))+(SELECT count(*) FROM money.payouts WHERE state IN ('pending','review'))").fetch_one(&mut *tx).await?;
     let mode = sqlx::query_scalar("SELECT mode FROM ops.finance_mode WHERE singleton")
         .fetch_one(&mut *tx)
@@ -127,6 +139,52 @@ async fn report(
             net,
             held,
             review,
+            due,
+            gaps,
         },
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Correction {
+    csrf: String,
+    order: uuid::Uuid,
+    amount: i64,
+    reason: String,
+}
+
+pub async fn correct(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(f): Form<Correction>,
+) -> Result<axum::response::Redirect, AppError> {
+    let user = super::authorize(&app, &headers, &f.csrf).await?;
+    let mut tx = app.pool.begin().await?;
+    user.lock(&mut tx).await?;
+    sqlx::query("SELECT account_id FROM ops.finance_owners WHERE account_id=$1 FOR SHARE")
+        .bind(user.account_id())
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if f.reason.trim().is_empty()
+        || f.reason.chars().count() > 500
+        || super::payouts::mode(&mut tx).await? != "normal"
+    {
+        return Err(AppError::PayoutConflict);
+    }
+    nexus_money::finance::payouts::correct(
+        &mut tx,
+        f.order,
+        user.account_id(),
+        f.amount,
+        f.reason.trim(),
+    )
+    .await
+    .map_err(|e| match e {
+        nexus_money::finance::ledger::Error::Conflict => AppError::PayoutConflict,
+        _ => AppError::Store,
+    })?;
+    tx.commit().await.map_err(|_| AppError::PaymentUnknown)?;
+    Ok(axum::response::Redirect::to("/admin/finance"))
 }

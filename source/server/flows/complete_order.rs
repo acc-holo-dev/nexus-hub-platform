@@ -63,16 +63,27 @@ pub async fn apply(pool: &PgPool, event: Uuid) -> Result<(), AppError> {
 }
 
 pub async fn reconcile(pool: &PgPool) -> Result<(), AppError> {
+    pending(pool, false).await
+}
+
+pub async fn pending(pool: &PgPool, background: bool) -> Result<(), AppError> {
     let events: Vec<Uuid> = sqlx::query_scalar(
         "SELECT n.id FROM mock.notifications n
  JOIN market.orders o ON o.id=n.order_id WHERE n.id=n.receipt AND n.status='paid'
+ AND (NOT $2 OR n.received_at < now()-interval '10 seconds')
  AND o.license=$1 AND NOT EXISTS(SELECT FROM market.settlements WHERE order_id=o.id)",
     )
     .bind(LICENSE)
+    .bind(background)
     .fetch_all(pool)
     .await?;
     for event in events {
-        apply(pool, event).await?;
+        if let Err(error) = apply(pool, event).await {
+            if !background {
+                return Err(error);
+            }
+            eprintln!("Mock: не удалось восстановить заказ, повтор при следующей сверке");
+        }
     }
     Ok(())
 }
