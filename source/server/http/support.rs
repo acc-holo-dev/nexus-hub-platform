@@ -234,6 +234,9 @@ async fn reply(app: App, side: Side, id: Uuid, request: Request) -> Result<Redir
     let mut tx = session_tx(&app, &user).await?;
     support::reply(&mut tx, user.account_id(), side, id, &form.body, files).await?;
     tx.commit().await?;
+    if matches!(side, Side::Staff) {
+        crate::http::notifications::live::wake();
+    }
     Ok(Redirect::to(&format!("{}/{id}", prefix(side))))
 }
 
@@ -295,5 +298,6 @@ async fn close(
     let mut tx = session_tx(&app, &user).await?;
     support::close(&mut tx, user.account_id(), id).await?;
     tx.commit().await?;
+    crate::http::notifications::live::wake();
     Ok(Redirect::to(&format!("{}/{id}", prefix(Side::Staff))))
 }

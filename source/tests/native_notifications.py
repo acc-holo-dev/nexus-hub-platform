@@ -1,10 +1,13 @@
 """Приёмка уведомлений P25 через HTTP и нативную PostgreSQL."""
 import os
 import re
+import signal
 import subprocess
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -19,6 +22,39 @@ CABINET = "/cabinet/tickets"
 QUEUE = "/admin/support"
 
 
+ACCOUNT_EVENTS = "/events/notifications"
+LIVE_HEADER = {"X-Nexus-Live": "1"}
+
+
+@contextmanager
+def events(client, path):
+    with closing(HTTPConnection("127.0.0.1", client.port, timeout=8)) as connection:
+        cookies = "; ".join(f"{key}={value}" for key, value in client.cookies.items())
+        connection.request("GET", path, headers={"Cookie": cookies})
+        response = connection.getresponse()
+        assert response.status == 200 and response.getheader("Content-Type") == "text/event-stream"
+        assert response.getheader("Cache-Control") == "no-store"
+        yield response
+
+
+def event(response, name):
+    lines = []
+    while True:
+        line = response.readline()
+        assert line, f"Stream closed before {name}"
+        if line == b"\n":
+            if lines:
+                break
+        elif not line.startswith(b":"):
+            lines.append(line)
+    assert (lines[0], lines[-1]) == (f"event: {name}\n".encode(), b"data: 1\n"), lines
+    assert lines[1:-1] == ([b"retry: 3000\n"] if name == "ready" else []), lines
+
+
+def passive_feed(client, path, status=200):
+    return client.request("GET", path, status, headers=LIVE_HEADER)[1]
+
+
 def exercise(base, pg, worker):
     port = free_port()
     mail = base / "mail"
@@ -26,7 +62,7 @@ def exercise(base, pg, worker):
                NEXUS_STORAGE_DIR=str(base / "objects"), NEXUS_PAYMENTS="off",
                NEXUS_ANTIVIRUS_POLICY="local-structural")
     author, staff, other, guest = (Client(port) for _ in range(4))
-    with site(port, env, base / "app.log"):
+    with site(port, env, base / "app.log") as process:
         for account, name in ((author, "author"), (staff, "agent"), (other, "other")):
             register(account, name, mail)
             login(account, name)
@@ -80,7 +116,39 @@ def exercise(base, pg, worker):
         assert "Обращение закрыто" in page and "Прочитано" in page and "Непрочитанных: 1" in page
         assert page.index("Обращение закрыто") < page.index("Поддержка ответила")
 
+        Client(port).get(ACCOUNT_EVENTS, 303)
+        account_selector = "(SELECT account_id FROM people.usernames WHERE key='author')"
+        pg.sql(f"UPDATE people.sessions SET idle_until=now()+interval '10 minutes' WHERE account_id={account_selector}")
+        idle = pg.sql(f"SELECT idle_until FROM people.sessions WHERE account_id={account_selector}")
+        with events(author, ACCOUNT_EVENTS) as author_events, events(other, ACCOUNT_EVENTS) as other_events:
+            event(author_events, "ready")
+            event(other_events, "ready")
+            assert "Непрочитанных: 1" in passive_feed(author, INBOX)
+            assert pg.sql(f"SELECT idle_until FROM people.sessions WHERE account_id={account_selector}") == idle
+            closed_id = pg.sql("SELECT id FROM ops.notifications WHERE recipient IS NOT NULL AND kind='support_closed'").decode()
+            assert author.post(READ, dict(read, id=closed_id)) == INBOX
+            event(author_events, "changed")
+            assert "Непрочитанных: 0" in passive_feed(author, INBOX)
+            pg.sql(f"UPDATE people.sessions SET idle_until=now()-interval '1 second' WHERE account_id={account_selector}")
+            event(author_events, "expired")
+            passive_feed(author, INBOX, 303)
+            # Другой аккаунт не получил changed при отметке чтения автора.
+            pg.sql("UPDATE people.sessions SET revoked_at=now() WHERE account_id=(SELECT account_id FROM people.usernames WHERE key='other')")
+            event(other_events, "expired")
+        login(author, "author")
+        login(other, "other")
+        # Следующий блок проверяет сохранённый результат исходного сценария после перезапуска.
+        pg.sql(f"UPDATE ops.notifications SET read_at=NULL WHERE id='{closed_id}'")
+
         guest_feed, recovered, guest_reply = verify_guest(pg, port, mail, guest, staff, other, reply_id)
+        if not WINDOWS:
+            with events(author, ACCOUNT_EVENTS) as updates, events(recovered, guest_feed + "/events") as guest_updates:
+                event(updates, "ready")
+                event(guest_updates, "ready")
+                os.killpg(process.pid, signal.SIGTERM)
+                assert updates.readline() == guest_updates.readline() == b""
+                assert process.wait(timeout=8) == 0
+
 
     pg.stop()
     pg.start()
@@ -118,7 +186,7 @@ def exercise(base, pg, worker):
     result = subprocess.run([worker, "schema"], env=env, capture_output=True, timeout=30)
     assert result.returncode != 0 and pg.password.encode() not in result.stderr
     pg.sql("ALTER TABLE ops.notifications RENAME COLUMN obsolete TO read_at")
-    print("PASS account and guest notifications, private feeds, atomic rollback, session rotation, read state and restart", flush=True)
+    print("PASS account and guest notifications, private feeds, atomic rollback, session rotation, read state, restart and scoped live streams", flush=True)
 
 
 def verify_guest(pg, port, mail, guest, staff, other, account_notice):
@@ -148,7 +216,13 @@ def verify_guest(pg, port, mail, guest, staff, other, account_notice):
     admin = QUEUE + "/" + number
     staff.post(admin + "/claim", dict(csrf=csrf(staff, QUEUE)))
     proof = csrf(staff, admin)
-    staff.post(admin + "/reply", dict(csrf=proof, body="Закрытый текст ответа гостю."))
+    stream = guest_feed + "/events"
+    Client(port).get(stream, 404)
+    with events(guest, stream) as updates:
+        event(updates, "ready")
+        staff.post(admin + "/reply", dict(csrf=proof, body="Закрытый текст ответа гостю."))
+        event(updates, "changed")
+        assert "Поддержка ответила" in passive_feed(guest, guest_feed)
     guest_reply = pg.sql(f"SELECT id FROM ops.notifications WHERE ticket_id='{number}' AND kind='support_reply'").decode()
     page = guest.get(guest_feed)
     assert "Поддержка ответила" in page and "Непрочитанных: 1" in page
@@ -165,6 +239,7 @@ def verify_guest(pg, port, mail, guest, staff, other, account_notice):
     second_ticket = create(duplicate, "second@example.test", "Другое гостевое обращение")
     other_feed = second_ticket + "/notifications"
     duplicate.get(guest_feed, 404)
+    duplicate.get(stream, 404)
     guest.get(other_feed, 404)
     duplicate.get(second_ticket + "/notifications")
     duplicate.post(guest_read, dict(csrf=csrf(duplicate, second_ticket), id=guest_reply), 404)
@@ -184,7 +259,13 @@ def verify_guest(pg, port, mail, guest, staff, other, account_notice):
     previous = set(mail.glob("support-*.txt"))
     assert recovered.post("/support/access", dict(csrf=csrf(recovered, "/support/access"), number=number,
                           email="guest@example.test")) == "/support/pending"
-    assert follow_latest(recovered, previous) == guest_ticket
+    with events(guest, stream) as updates:
+        event(updates, "ready")
+        assert follow_latest(recovered, previous) == guest_ticket
+        event(updates, "expired")
+    guest.get(stream, 404)
+    with events(recovered, stream) as updates:
+        event(updates, "ready")
     guest.get(guest_feed, 404)
     guest.post(guest_read, payload, 404)
     assert "Прочитано" in recovered.get(guest_feed)

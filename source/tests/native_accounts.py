@@ -287,7 +287,7 @@ def site(port, environment, logfile):
                     time.sleep(0.2)
             else:
                 raise RuntimeError("NEXUS HUB readiness timeout")
-            yield
+            yield process
         finally:
             stop_process(process)
 

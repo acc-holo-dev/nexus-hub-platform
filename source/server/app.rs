@@ -26,6 +26,7 @@ pub struct App {
     pub resources: Resources,
     pub storage: Storage,
     pub origin: String,
+    pub stream_shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
 pub fn router(app: App, authority: String) -> Router {
@@ -81,6 +82,11 @@ pub fn router(app: App, authority: String) -> Router {
         .route("/health/ready", get(ready))
         .route("/assets/main.css", get(css))
         .route("/assets/shell.js", get(script))
+        .route("/assets/notifications.js", get(notifications_script))
+        .route(
+            "/events/notifications",
+            get(crate::http::notifications::live::account_events),
+        )
         .route(
             "/register",
             get(accounts::register_form).post(accounts::register),
@@ -196,6 +202,13 @@ async fn script() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         include_str!("../web/scripts/shell.js"),
+    )
+}
+
+async fn notifications_script() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        include_str!("../web/scripts/notifications.js"),
     )
 }
 

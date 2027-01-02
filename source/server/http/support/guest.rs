@@ -13,7 +13,9 @@ use uuid::Uuid;
 
 use crate::{
     app::App,
-    http::{FORM_COOKIE, check_csrf, cookie, set_cookie, set_scoped_cookie, shell},
+    http::{
+        FORM_COOKIE, check_csrf, cookie, notifications::live, set_cookie, set_scoped_cookie, shell,
+    },
     view::{self, AppError, Shell},
 };
 
@@ -30,6 +32,10 @@ pub(super) fn routes() -> Router<App> {
         .route("/support/verify", get(verify_form).post(confirm))
         .route("/support/access", get(access_form).post(recover))
         .route("/support/tickets/{id}", get(thread))
+        .route(
+            "/support/tickets/{id}/notifications/events",
+            get(notification_events),
+        )
         .route(
             "/support/tickets/{id}/notifications",
             get(notification_feed),
@@ -256,6 +262,15 @@ async fn download(
     Ok(attachments::response(download))
 }
 
+async fn notification_events(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(ticket): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    live::respond(app, live::Subscriber::Guest { ticket, session }).await
+}
+
 async fn notification_feed(
     State(app): State<App>,
     headers: HeaderMap,
@@ -266,7 +281,18 @@ async fn notification_feed(
     let mut tx = app.pool.begin().await?;
     let feed = nexus_people::notifications::for_guest(&mut tx, ticket, &session, page).await?;
     tx.commit().await?;
-    let shell = shell(&app, &headers, "support").await?;
+    let shell = if live::passive_request(&headers) {
+        match live::account(&app, &headers).await {
+            Ok((_, user)) => crate::http::member_shell(&app, &user, "support").await?,
+            Err(AppError::SignIn) => Shell {
+                section: "support",
+                ..Shell::default()
+            },
+            Err(error) => return Err(error),
+        }
+    } else {
+        shell(&app, &headers, "support").await?
+    };
     Ok(crate::http::notifications::render(
         shell,
         feed,
@@ -288,5 +314,6 @@ async fn mark_notification(
         return Err(AppError::NotFound);
     }
     tx.commit().await?;
+    live::wake();
     Ok(Redirect::to(&format!("{ROOT}/{ticket}/notifications")))
 }

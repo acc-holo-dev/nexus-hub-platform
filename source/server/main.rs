@@ -190,6 +190,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         stop.clone(),
     ));
     let worker = tokio::spawn(jobs::scan::work(resources.clone(), storage.clone(), stop));
+    let (stop_streams, stream_shutdown) = tokio::sync::watch::channel(false);
     println!("NEXUS HUB listening on {origin}");
     let result = axum::serve(
         listener,
@@ -202,11 +203,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 resources,
                 storage: storage.clone(),
                 origin,
+                stream_shutdown,
             },
             authority,
         ),
     )
-    .with_graceful_shutdown(shutdown())
+    .with_graceful_shutdown(async move {
+        shutdown().await;
+        let _ = stop_streams.send(true);
+    })
     .await;
     let _ = stop_scan.send(true);
     if let Some(task) = recovery {
