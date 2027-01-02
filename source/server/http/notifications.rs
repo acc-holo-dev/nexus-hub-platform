@@ -1,0 +1,73 @@
+use askama::Template;
+use axum::{
+    Form,
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{Redirect, Response},
+};
+use nexus_foundation::{Page, Pagination};
+use nexus_people::notifications::{self, Notice};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{
+    app::App,
+    view::{self, AppError, Shell},
+};
+
+const URL: &str = "/cabinet/notifications";
+
+#[derive(Template)]
+#[template(path = "pages/workspace/notifications.html")]
+struct Inbox {
+    shell: Shell,
+    page: Page<Notice>,
+    unread: i64,
+    csrf: String,
+}
+
+pub async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
+    let (token, user) = super::authenticate(&app, &headers).await?;
+    let account = user.account_id();
+    let mut tx = app.pool.begin().await?;
+    user.lock(&mut tx).await?;
+    let page = notifications::list(&mut tx, account, page).await?;
+    let unread = notifications::unread(&mut tx, account).await?;
+    tx.commit().await?;
+    let shell = super::member_shell(&app, &user, "notifications").await?;
+    Ok(view::render(
+        StatusCode::OK,
+        Inbox {
+            shell,
+            page,
+            unread,
+            csrf: token.csrf(),
+        },
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkRead {
+    csrf: String,
+    id: Uuid,
+}
+
+pub async fn mark_read(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(form): Form<MarkRead>,
+) -> Result<Redirect, AppError> {
+    let user = super::authorize(&app, &headers, &form.csrf).await?;
+    let mut tx = app.pool.begin().await?;
+    user.lock(&mut tx).await?;
+    if !notifications::mark_read(&mut tx, user.account_id(), form.id).await? {
+        return Err(AppError::NotFound);
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(URL))
+}

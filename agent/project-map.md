@@ -25,6 +25,7 @@
 | Поддержка P27 #59 | [HTTP](../source/server/http/support.rs), [заявки и права](../source/module/people/src/support.rs), [сценарий](../source/tests/native_support.py) | [Контракт](../doc/interface.md) |
 | Гостевая поддержка #61 | [HTTP](../source/server/http/support/guest.rs), [почта и гостевой доступ](../source/module/people/src/support/guest.rs), [сценарий](../source/tests/native_guest_support.py) | [Контракт](../doc/interface.md) |
 | Вложения поддержки #63 | [HTTP](../source/server/http/support/attachments.rs), [хранилище](../source/module/people/src/support/attachments.rs), [приёмка](../source/tests/native_support_files.py) | [Контракт](../doc/interface.md) |
+| Уведомления поддержки P25 #65 | [HTTP](../source/server/http/notifications.rs), [хранилище](../source/module/people/src/notifications.rs), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
 | Сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |
 | Найти владельца файла и обратные связи | Для действующего кода используйте поиск в Git | Скачайте [офлайн-карту](../doc/release-architecture/NEXUS-HUB-Release-Map-1.0.html) и откройте её в браузере |
 

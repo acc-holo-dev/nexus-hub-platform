@@ -889,6 +889,25 @@ BEGIN
     PERFORM id,ticket_entry_id,position,file_name,kind,content
         FROM ops.ticket_attachments LIMIT 0;
 
+    -- #65. Кабинетные уведомления создаются в транзакции обращения.
+    IF to_regclass('ops.notifications') IS NULL THEN
+        CREATE TABLE ops.notifications (
+            id uuid PRIMARY KEY,
+            recipient uuid NOT NULL REFERENCES people.accounts(id),
+            ticket_id uuid NOT NULL REFERENCES ops.tickets(id),
+            entry_id uuid UNIQUE REFERENCES ops.ticket_entries(id),
+            kind text NOT NULL CHECK(kind IN ('support_reply','support_closed')),
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            read_at timestamptz,
+            CHECK((kind='support_reply')=(entry_id IS NOT NULL))
+        );
+        CREATE UNIQUE INDEX notifications_ticket_closed ON ops.notifications(ticket_id)
+            WHERE kind='support_closed';
+        CREATE INDEX notifications_recipient_time ON ops.notifications(recipient,created_at DESC,id DESC);
+        CREATE INDEX notifications_recipient_unread ON ops.notifications(recipient) WHERE read_at IS NULL;
+    END IF;
+    PERFORM id,recipient,ticket_id,entry_id,kind,created_at,read_at FROM ops.notifications LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

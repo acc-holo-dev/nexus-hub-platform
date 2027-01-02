@@ -115,4 +115,5 @@ pub async fn shell(
     }
 }
 pub mod finance;
+pub mod notifications;
 pub mod payouts;

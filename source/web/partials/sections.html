@@ -5,6 +5,7 @@
   {% if let Some(name) = shell.username %}
     <span>Личный раздел</span>
     <a href="/cabinet" {% if shell.section == "cabinet" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M5 9h1m-1 4h1"/></svg>Кабинет</a>
+    <a href="/cabinet/notifications" {% if shell.section == "notifications" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v5l2 2H3l2-2zm4 10a3 3 0 0 0 6 0"/></svg>Уведомления</a>
     <a href="/profile/{{ name }}" {% if shell.section == "own-profile" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Мой профиль</a>
     {% if shell.library %}
     <a href="/cabinet/library" {% if shell.section == "library" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16M9 4v16M14 5l5 15"/></svg>Библиотека</a>

@@ -353,3 +353,11 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
 .support-files { margin:.6rem 0 0; padding:0; list-style:none; display:grid; gap:.3rem; }
 .support-files li { display:flex; flex-wrap:wrap; align-items:baseline; gap:.2rem .65rem; }
 .support-files small { margin:0; }
+
+.notifications .about { min-width:0; overflow-wrap:anywhere; }
+.notice-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; border-top:1px solid var(--edge); padding:1rem 0; }
+.notice-row>div { min-width:0; }
+.notice-kind { margin:0 0 .25rem; font-size:.875rem; color:var(--muted); }
+.notice-row small { display:block; font-size:.8rem; color:var(--muted); margin-top:.3rem; }
+.notice-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+.notice-actions form { margin:0; }

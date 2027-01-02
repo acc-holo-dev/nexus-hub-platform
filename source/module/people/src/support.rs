@@ -282,7 +282,12 @@ async fn save_reply(
     files: Vec<attachments::Upload>,
 ) -> Result<(), Error> {
     let entry = insert_message(tx, ticket, actor, side, &message_text(body)?).await?;
-    attachments::insert(tx, ticket, entry, files).await
+    attachments::insert(tx, ticket, entry, files).await?;
+    if side.staff() {
+        crate::notifications::record(tx, ticket, crate::notifications::SupportEvent::Reply(entry))
+            .await?;
+    }
+    Ok(())
 }
 
 pub async fn close(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) -> Result<(), Error> {
@@ -291,6 +296,7 @@ pub async fn close(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) ->
             .bind(id)
             .execute(&mut **tx)
             .await?;
+        crate::notifications::record(tx, id, crate::notifications::SupportEvent::Closed).await?;
     }
     Ok(())
 }

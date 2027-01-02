@@ -88,6 +88,14 @@ jobs:
         timeout-minutes: 4
         shell: pwsh
         run: python source/tests/native_support_files.py "$env:PGBIN"
+      - name: Support notifications P25 on Linux
+        if: runner.os == 'Linux'
+        run: python3 source/tests/native_notifications.py "$(pg_config --bindir)"
+      - name: Support notifications P25 on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        shell: pwsh
+        run: python source/tests/native_notifications.py "$env:PGBIN"
 
   official-signatures:
     runs-on: ubuntu-24.04
