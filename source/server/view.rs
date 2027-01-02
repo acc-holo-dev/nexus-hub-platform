@@ -198,6 +198,8 @@ pub enum AppError {
     AdminConflict,
     TicketClosed,
     TicketQuota,
+    AttachmentSize,
+    AttachmentQuota,
     SupportProof,
     AdminUnknown,
     Quota,
@@ -302,6 +304,14 @@ impl IntoResponse for AppError {
             Self::SupportProof => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Ссылка поддержки просрочена или уже использована. Вернитесь в раздел поддержки.",
+            ),
+            Self::AttachmentSize => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Размер одного вложения ограничен 1 МиБ.",
+            ),
+            Self::AttachmentQuota => (
+                StatusCode::CONFLICT,
+                "Превышен лимит вложений. До 3 за ответ, до 20 файлов и 10 МиБ на обращение.",
             ),
             Self::TicketQuota => (
                 StatusCode::TOO_MANY_REQUESTS,

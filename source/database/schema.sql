@@ -874,6 +874,21 @@ BEGIN
         session_digest,session_expires FROM ops.ticket_guest_access LIMIT 0;
     PERFORM address_digest,created_at FROM ops.ticket_guest_attempts LIMIT 0;
 
+    -- #63. Вложения хранятся вместе с сообщениями в закрытой схеме.
+    IF to_regclass('ops.ticket_attachments') IS NULL THEN
+        CREATE TABLE ops.ticket_attachments (
+            id uuid PRIMARY KEY,
+            ticket_entry_id uuid NOT NULL REFERENCES ops.ticket_entries(id),
+            position smallint NOT NULL CHECK(position BETWEEN 1 AND 3),
+            file_name text NOT NULL CHECK(char_length(file_name) BETWEEN 1 AND 124),
+            kind text NOT NULL CHECK(kind IN ('jpg','txt','log')),
+            content bytea NOT NULL CHECK(octet_length(content) BETWEEN 1 AND 1048576),
+            UNIQUE(ticket_entry_id,position)
+        );
+    END IF;
+    PERFORM id,ticket_entry_id,position,file_name,kind,content
+        FROM ops.ticket_attachments LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

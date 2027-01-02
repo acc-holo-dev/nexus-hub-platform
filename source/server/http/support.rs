@@ -1,9 +1,10 @@
+mod attachments;
 mod guest;
 
 use askama::Template;
 use axum::{
     Form, Router,
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
     routing::{get, post},
@@ -30,6 +31,7 @@ impl From<support::Error> for AppError {
             support::Error::Token(error) => error.into(),
             support::Error::Closed => Self::TicketClosed,
             support::Error::Quota => Self::TicketQuota,
+            support::Error::AttachmentQuota => Self::AttachmentQuota,
             support::Error::Invalid(message) => Self::Invalid(message),
             support::Error::Database(error) => error.into(),
         }
@@ -41,11 +43,19 @@ pub fn routes() -> Router<App> {
         .merge(guest::routes())
         .route("/cabinet/tickets", get(customer_list).post(create))
         .route("/cabinet/tickets/{id}", get(customer_thread))
-        .route("/cabinet/tickets/{id}/reply", post(customer_reply))
+        .route(
+            "/cabinet/tickets/{id}/reply",
+            post(customer_reply).layer(DefaultBodyLimit::max(attachments::MAX_REQUEST)),
+        )
+        .route("/cabinet/tickets/{id}/files/{file}", get(customer_download))
         .route("/admin/support", get(staff_list))
         .route("/admin/support/{id}", get(staff_thread))
         .route("/admin/support/{id}/claim", post(claim))
-        .route("/admin/support/{id}/reply", post(staff_reply))
+        .route(
+            "/admin/support/{id}/reply",
+            post(staff_reply).layer(DefaultBodyLimit::max(attachments::MAX_REQUEST)),
+        )
+        .route("/admin/support/{id}/files/{file}", get(staff_download))
         .route("/admin/support/{id}/close", post(close))
         // Символ в URL-форме занимает до 12 байтов.
         .route_layer(DefaultBodyLimit::max(64 * 1024))
@@ -196,42 +206,65 @@ async fn create(
     Ok(Redirect::to(&format!("{}/{id}", prefix(Side::Customer))))
 }
 
-#[derive(Deserialize)]
-struct Reply {
-    csrf: String,
-    body: String,
-}
-
 async fn customer_reply(
     State(app): State<App>,
-    headers: HeaderMap,
     Path(id): Path<Uuid>,
-    Form(form): Form<Reply>,
+    request: Request,
 ) -> Result<Redirect, AppError> {
-    reply(app, headers, Side::Customer, id, form).await
+    reply(app, Side::Customer, id, request).await
 }
 
 async fn staff_reply(
     State(app): State<App>,
-    headers: HeaderMap,
     Path(id): Path<Uuid>,
-    Form(form): Form<Reply>,
+    request: Request,
 ) -> Result<Redirect, AppError> {
-    reply(app, headers, Side::Staff, id, form).await
+    reply(app, Side::Staff, id, request).await
 }
 
-async fn reply(
+async fn reply(app: App, side: Side, id: Uuid, request: Request) -> Result<Redirect, AppError> {
+    let (token, user) = super::authenticate(&app, request.headers()).await?;
+    let form = attachments::read(request, &token).await?;
+    if !form.files.is_empty() {
+        let mut tx = session_tx(&app, &user).await?;
+        support::ensure_reply(&mut tx, user.account_id(), side, id).await?;
+        tx.commit().await?;
+    }
+    let files = attachments::normalize(form.files).await?;
+    let mut tx = session_tx(&app, &user).await?;
+    support::reply(&mut tx, user.account_id(), side, id, &form.body, files).await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{}/{id}", prefix(side))))
+}
+
+async fn customer_download(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((ticket, file)): Path<(Uuid, Uuid)>,
+) -> Result<Response, AppError> {
+    download(app, headers, Side::Customer, ticket, file).await
+}
+
+async fn staff_download(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((ticket, file)): Path<(Uuid, Uuid)>,
+) -> Result<Response, AppError> {
+    download(app, headers, Side::Staff, ticket, file).await
+}
+
+async fn download(
     app: App,
     headers: HeaderMap,
     side: Side,
-    id: Uuid,
-    form: Reply,
-) -> Result<Redirect, AppError> {
-    let user = super::authorize(&app, &headers, &form.csrf).await?;
+    ticket: Uuid,
+    file: Uuid,
+) -> Result<Response, AppError> {
+    let (_, user) = super::authenticate(&app, &headers).await?;
     let mut tx = session_tx(&app, &user).await?;
-    support::reply(&mut tx, user.account_id(), side, id, &form.body).await?;
+    let download = support::download(&mut tx, user.account_id(), side, ticket, file).await?;
     tx.commit().await?;
-    Ok(Redirect::to(&format!("{}/{id}", prefix(side))))
+    Ok(attachments::response(download))
 }
 
 #[derive(Deserialize)]

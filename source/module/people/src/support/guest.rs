@@ -4,7 +4,10 @@ use uuid::Uuid;
 
 use crate::identity::{Token, valid_email};
 
-use super::{Error, Side, Thread, Ticket, insert_message, message_text, messages, subject_text};
+use super::{
+    Error, Side, Thread, Ticket, attachments, insert_message, message_text, messages, save_reply,
+    subject_text,
+};
 
 pub const PROOF_MINUTES: u32 = 30;
 pub const SESSION_SECONDS: u32 = 7 * 24 * 60 * 60;
@@ -129,11 +132,10 @@ pub async fn thread(
     messages(tx, ticket, page).await
 }
 
-pub async fn reply(
+pub async fn ensure_reply(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
     session: &Token,
-    body: &str,
 ) -> Result<(), Error> {
     authorize(tx, id, session).await?;
     let closed = sqlx::query_scalar::<_, bool>(
@@ -142,7 +144,28 @@ pub async fn reply(
     if closed {
         return Err(Error::Closed);
     }
-    insert_message(tx, id, None, Side::Customer, &message_text(body)?).await
+    Ok(())
+}
+
+pub async fn reply(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    session: &Token,
+    body: &str,
+    files: Vec<attachments::Upload>,
+) -> Result<(), Error> {
+    ensure_reply(tx, id, session).await?;
+    save_reply(tx, id, None, Side::Customer, body, files).await
+}
+
+pub async fn download(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    session: &Token,
+    file: Uuid,
+) -> Result<attachments::Download, Error> {
+    authorize(tx, ticket, session).await?;
+    attachments::load(tx, ticket, file).await
 }
 
 fn address(raw: &str) -> Result<&str, Error> {
