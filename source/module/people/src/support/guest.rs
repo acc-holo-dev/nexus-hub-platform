@@ -94,7 +94,7 @@ pub async fn confirm(
     Ok((id, session))
 }
 
-async fn authorize(
+pub(crate) async fn authorize(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
     session: &Token,

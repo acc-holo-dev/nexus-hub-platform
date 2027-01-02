@@ -9,7 +9,10 @@
     {% include "partials/ticket_status.html" %}
   </div>
   {% if staff %}{% include "partials/admin_nav.html" %}{% endif %}
-  {% if guest %}<p class="muted support-number">Номер для восстановления доступа <code>{{ ticket.id }}</code></p>{% endif %}
+  {% if guest %}
+  <p><a href="{{ root }}/{{ ticket.id }}/notifications">Уведомления по обращению</a></p>
+  <p class="muted support-number">Номер для восстановления доступа <code>{{ ticket.id }}</code></p>
+  {% endif %}
   <section class="about studio-panel">
     <div class="row">
       <h2>Переписка</h2>
