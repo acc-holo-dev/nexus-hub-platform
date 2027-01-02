@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request, State},
@@ -30,10 +32,47 @@ pub struct App {
     pub stream_shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
+pub fn local_origin(address: SocketAddr) -> (String, String) {
+    let authority = if address.port() == 80 {
+        match address.ip() {
+            std::net::IpAddr::V4(ip) => ip.to_string(),
+            std::net::IpAddr::V6(ip) => format!("[{ip}]"),
+        }
+    } else {
+        address.to_string()
+    };
+    (format!("http://{authority}"), authority)
+}
+
+pub fn public_origin(value: &str) -> Result<(String, String), &'static str> {
+    const INVALID: &str =
+        "NEXUS_PUBLIC_ORIGIN должен быть HTTPS origin без пути, параметров и учётных данных.";
+    let uri = value.parse::<axum::http::Uri>().map_err(|_| INVALID)?;
+    let raw = uri.authority().ok_or(INVALID)?;
+    if uri.scheme_str() != Some("https")
+        || uri.path() != "/"
+        || uri.query().is_some()
+        || value.contains('#')
+        || raw.as_str().contains('@')
+        || raw.host().is_empty()
+    {
+        return Err(INVALID);
+    }
+    let host = raw.host().to_ascii_lowercase();
+    let port = raw.port_u16();
+    let authority = port.map_or_else(|| host.clone(), |port| format!("{host}:{port}"));
+    if !authority.eq_ignore_ascii_case(raw.as_str()) || port == Some(0) {
+        return Err(INVALID);
+    }
+    let authority = if port == Some(443) { host } else { authority };
+    Ok((format!("https://{authority}"), authority))
+}
+
 pub fn router(app: App, authority: String) -> Router {
     let boundary = Boundary {
         authority,
         origin: app.origin.clone(),
+        secure: app.origin.starts_with("https://"),
     };
     let router = Router::new();
     let router = if app.mock.is_some() {
@@ -159,6 +198,7 @@ pub fn router(app: App, authority: String) -> Router {
 struct Boundary {
     authority: String,
     origin: String,
+    secure: bool,
 }
 
 async fn web_boundary(State(boundary): State<Boundary>, request: Request, next: Next) -> Response {
@@ -167,7 +207,7 @@ async fn web_boundary(State(boundary): State<Boundary>, request: Request, next: 
         .get(header::HOST)
         .and_then(|v| v.to_str().ok());
     let origin = request.headers().get(header::ORIGIN);
-    let response = if host != Some(boundary.authority.as_str()) {
+    let response = if !host.is_some_and(|host| host.eq_ignore_ascii_case(&boundary.authority)) {
         (
             StatusCode::BAD_REQUEST,
             "Откройте адрес, который указан при запуске NEXUS HUB.",
@@ -181,6 +221,22 @@ async fn web_boundary(State(boundary): State<Boundary>, request: Request, next: 
         next.run(request).await
     };
     let mut response = response;
+    if boundary.secure {
+        let headers = response.headers_mut();
+        let cookies: Vec<_> = headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .cloned()
+            .collect();
+        headers.remove(header::SET_COOKIE);
+        for cookie in cookies {
+            let mut value = cookie.as_bytes().to_vec();
+            value.extend_from_slice(b"; Secure");
+            if let Ok(cookie) = HeaderValue::from_bytes(&value) {
+                headers.append(header::SET_COOKIE, cookie);
+            }
+        }
+    }
     for (name, value) in [
         (header::CACHE_CONTROL, "no-store"),
         // Браузер должен сохранить Origin для POST, а URL с кодом не передавать целиком.
@@ -238,4 +294,39 @@ async fn css() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
         include_str!("../web/styles/main.css"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::public_origin;
+
+    #[test]
+    fn public_origin_is_https_and_has_no_userinfo_or_route() {
+        assert_eq!(
+            public_origin("https://HUB.example.test:443/").unwrap(),
+            (
+                "https://hub.example.test".to_owned(),
+                "hub.example.test".to_owned()
+            )
+        );
+        assert_eq!(
+            public_origin("https://hub.example.test:8443").unwrap(),
+            (
+                "https://hub.example.test:8443".to_owned(),
+                "hub.example.test:8443".to_owned()
+            )
+        );
+        for value in [
+            "http://hub.example.test",
+            "https://hub.example.test/account",
+            "https://hub.example.test?x=1",
+            "https://hub.example.test#x",
+            "https://name@hub.example.test",
+            "//hub.example.test",
+            "https://hub.example.test:0",
+            "https://hub.example.test:bad",
+        ] {
+            assert!(public_origin(value).is_err(), "{value}");
+        }
+    }
 }

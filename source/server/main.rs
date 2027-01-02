@@ -49,7 +49,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | admin-owner grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
-                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)\nNEXUS_PAYMENTS: off (default) or mock with NEXUS_ENV=test\nNEXUS_NOTIFICATION_SMTP: off (default), starttls or test; see doc/local-run.md"
+                 NEXUS_MAILBOX_DIR: local development inbox\nNEXUS_PUBLIC_ORIGIN: HTTPS origin for release behind a trusted reverse proxy\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)\nNEXUS_PAYMENTS: off (default) or mock with NEXUS_ENV=test\nNEXUS_NOTIFICATION_SMTP: off (default), starttls or test; see doc/local-run.md"
             );
             return Ok(());
         }
@@ -125,10 +125,22 @@ async fn run() -> Result<(), Box<dyn Error>> {
         }
         _ => return Err("Неизвестный режим NEXUS_ANTIVIRUS_POLICY.".into()),
     }
-    let mailbox = env::var_os("NEXUS_MAILBOX_DIR")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or("Задайте NEXUS_MAILBOX_DIR абсолютным путём к локальному почтовому ящику.")?;
+    let public = match env::var("NEXUS_PUBLIC_ORIGIN") {
+        Ok(value) => Some(app::public_origin(&value)?),
+        Err(env::VarError::NotPresent) => None,
+        Err(_) => return Err("Некорректная кодировка NEXUS_PUBLIC_ORIGIN.".into()),
+    };
+    let sender = mailbox::smtp::Sender::from_env()?.map(std::sync::Arc::new);
+    if public.is_some() && sender.as_ref().is_none_or(|smtp| smtp.test_only) {
+        return Err("NEXUS_PUBLIC_ORIGIN требует NEXUS_NOTIFICATION_SMTP=starttls.".into());
+    }
+    let mailbox_path = env::var_os("NEXUS_MAILBOX_DIR").map(PathBuf::from);
+    if mailbox_path
+        .as_ref()
+        .is_some_and(|path| !path.is_absolute())
+    {
+        return Err("NEXUS_MAILBOX_DIR должен быть абсолютным путём.".into());
+    }
     let storage_path = match env::var_os("NEXUS_STORAGE_DIR") {
         Some(path) => {
             let path = PathBuf::from(path);
@@ -137,15 +149,26 @@ async fn run() -> Result<(), Box<dyn Error>> {
             }
             path
         }
-        None => mailbox.join("objects"),
+        None => mailbox_path
+            .as_ref()
+            .ok_or("Задайте NEXUS_STORAGE_DIR или NEXUS_MAILBOX_DIR.")?
+            .join("objects"),
     };
-    let sender = jobs::notification_email::Sender::from_env()?;
-    let mailbox = mailbox::Mailbox::open(mailbox)?;
+    let mailbox = match &sender {
+        Some(smtp) if public.is_some() || smtp.test_only => mailbox::Mailbox::Smtp(smtp.clone()),
+        _ => mailbox::Mailbox::open(
+            mailbox_path.ok_or("Задайте NEXUS_MAILBOX_DIR для локальных подтверждений.")?,
+        )?,
+    };
     let storage = storage::Storage::open(storage_path)?;
     let pool = db::open().await?;
     let people =
         Identity::new(pool.clone()).map_err(|_| "Не удалось инициализировать защиту паролей.")?;
     let mock = payments::Mock::config(address)?;
+    if public.is_some() && mock.is_some() {
+        return Err("Mock несовместим с NEXUS_PUBLIC_ORIGIN.".into());
+    }
+
     if mock.is_some() {
         jobs::reconcile::recover(&pool)
             .await
@@ -158,15 +181,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         .await
         .map_err(|error| format!("Не удалось открыть {address}: {error}"))?;
     let address = listener.local_addr()?;
-    let authority = if address.port() == 80 {
-        match address.ip() {
-            std::net::IpAddr::V4(ip) => ip.to_string(),
-            std::net::IpAddr::V6(ip) => format!("[{ip}]"),
-        }
-    } else {
-        address.to_string()
-    };
-    let origin = format!("http://{authority}");
+    let (origin, authority) = public.unwrap_or_else(|| app::local_origin(address));
     let resources = Resources::new(pool.clone());
     let (stop_scan, stop) = tokio::sync::watch::channel(false);
     let recovery = mock.is_some().then(|| {

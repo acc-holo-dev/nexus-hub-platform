@@ -59,6 +59,7 @@ struct GuestPage {
     csrf: String,
     proof: Option<String>,
     minutes: u32,
+    local_mail: bool,
 }
 
 async fn page(
@@ -85,6 +86,7 @@ async fn page(
             csrf: token.csrf(),
             proof,
             minutes: guest::PROOF_MINUTES,
+            local_mail: app.mailbox.is_local(),
         },
     );
     if issue_cookie {
@@ -168,11 +170,15 @@ async fn recover(
 ) -> Result<Redirect, AppError> {
     form_csrf(&headers, &form.csrf)?;
     let mut tx = app.pool.begin().await?;
-    if let Some(message) = guest::recover(&mut tx, form.number, &form.email).await? {
-        app.mailbox
+    if let Some(message) = guest::recover(&mut tx, form.number, &form.email).await?
+        && app
+            .mailbox
             .deliver_support(&app.origin, &message)
             .await
-            .map_err(|_| AppError::Mailbox)?;
+            .is_err()
+    {
+        // Ответ при сбое не раскрывает, совпали ли номер и адрес.
+        return Ok(Redirect::to("/support/pending"));
     }
     tx.commit().await?;
     Ok(Redirect::to("/support/pending"))

@@ -168,6 +168,7 @@ async fn anonymous_page(
         None => Token::generate()?,
     };
     page.csrf = token.csrf();
+    page.local_mail = app.mailbox.is_local();
     let mut response = view::render(StatusCode::OK, page);
     if issue_cookie {
         set_cookie(&mut response, FORM_COOKIE, Some(&token), 30 * 60);

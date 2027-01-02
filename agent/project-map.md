@@ -30,6 +30,7 @@
 | Автообновление P25 #69 | [SSE](../source/server/http/notifications/live.rs), [браузер](../source/web/scripts/notifications.js), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
 | Настройки каналов P25 #71 | [HTTP](../source/server/http/notifications/preferences.rs), [хранилище](../source/module/people/src/notifications/preferences.rs), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
 | Доставка почты P25 #73 | [SMTP-воркер](../source/server/jobs/notification_email.rs), [очередь](../source/module/people/src/notifications/email.rs), [приёмка](../source/tests/native_notification_email.py) | [Запуск](../doc/local-run.md#smtp-для-уведомлений-p25), [контракт](../doc/interface.md) |
+| Подтверждения по SMTP #75 | [Письма](../source/server/mailbox.rs), [SMTP](../source/server/mailbox/smtp.rs), [приёмка](../source/tests/native_confirmation_email.py) | [Публичный запуск](../doc/local-run.md#подтверждения-на-публичном-сайте), [контракт](../doc/interface.md) |
 | Сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |
 | Найти владельца файла и обратные связи | Для действующего кода используйте поиск в Git | Скачайте [офлайн-карту](../doc/release-architecture/NEXUS-HUB-Release-Map-1.0.html) и откройте её в браузере |
 
