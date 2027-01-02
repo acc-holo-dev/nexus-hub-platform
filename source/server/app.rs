@@ -116,6 +116,7 @@ pub fn router(app: App, authority: String) -> Router {
             )),
         )
         .route("/author/versions/{id}/revoke", post(resources::revoke))
+        .merge(crate::http::support::routes())
         .route("/admin", get(admin::overview))
         .route("/admin/accounts", get(admin::accounts))
         .route(

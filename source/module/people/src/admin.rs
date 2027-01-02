@@ -8,12 +8,13 @@ pub struct Roles {
     pub owner: bool,
     pub moderator: bool,
     pub reviewer: bool,
+    pub support: bool,
     pub finance: bool,
 }
 
 impl Roles {
     pub fn visible(&self, mock: bool) -> bool {
-        self.owner || self.moderator || (mock && (self.reviewer || self.finance))
+        self.owner || self.moderator || self.support || (mock && (self.reviewer || self.finance))
     }
 }
 
@@ -23,6 +24,7 @@ pub async fn roles(pool: &PgPool, actor: Uuid) -> Result<Roles, sqlx::Error> {
         EXISTS(SELECT FROM ops.admin_owners WHERE account_id=$1) AS owner,
         EXISTS(SELECT FROM ops.publication_moderators WHERE account_id=$1) AS moderator,
         EXISTS(SELECT FROM ops.refund_reviewers WHERE account_id=$1) AS reviewer,
+        EXISTS(SELECT FROM ops.support_agents WHERE account_id=$1) AS support,
         EXISTS(SELECT FROM ops.finance_owners WHERE account_id=$1) AS finance",
     )
     .bind(actor)
@@ -52,6 +54,7 @@ pub async fn lock_roles(
         owner: lock_owner(tx, actor).await?,
         moderator: held(tx, "publication_moderators", actor).await?,
         reviewer: held(tx, "refund_reviewers", actor).await?,
+        support: lock_support(tx, actor).await?,
         finance: lock_finance(tx, actor).await?,
     })
 }
@@ -61,6 +64,13 @@ pub async fn lock_owner(
     actor: Uuid,
 ) -> Result<bool, sqlx::Error> {
     held(tx, "admin_owners", actor).await
+}
+
+pub async fn lock_support(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: Uuid,
+) -> Result<bool, sqlx::Error> {
+    held(tx, "support_agents", actor).await
 }
 
 pub async fn lock_finance(
@@ -81,6 +91,7 @@ pub struct Account {
     pub owner: bool,
     pub moderator: bool,
     pub reviewer: bool,
+    pub support: bool,
     pub finance: bool,
 }
 
@@ -90,6 +101,7 @@ const ACCOUNTS: &str = "SELECT a.id,u.key AS username,p.display_name AS name,a.s
     EXISTS(SELECT FROM ops.admin_owners WHERE account_id=a.id) AS owner,
     EXISTS(SELECT FROM ops.publication_moderators WHERE account_id=a.id) AS moderator,
     EXISTS(SELECT FROM ops.refund_reviewers WHERE account_id=a.id) AS reviewer,
+    EXISTS(SELECT FROM ops.support_agents WHERE account_id=a.id) AS support,
     EXISTS(SELECT FROM ops.finance_owners WHERE account_id=a.id) AS finance
     FROM people.accounts a JOIN people.usernames u ON u.account_id=a.id AND u.kind='current'
     JOIN people.profiles p ON p.account_id=a.id";
@@ -132,6 +144,7 @@ pub enum Role {
     Owner,
     Moderator,
     Reviewer,
+    Support,
 }
 
 impl Role {
@@ -140,6 +153,7 @@ impl Role {
             Self::Owner => "admin_owners",
             Self::Moderator => "publication_moderators",
             Self::Reviewer => "refund_reviewers",
+            Self::Support => "support_agents",
         }
     }
     fn key(self) -> &'static str {
@@ -147,6 +161,7 @@ impl Role {
             Self::Owner => "owner",
             Self::Moderator => "moderator",
             Self::Reviewer => "reviewer",
+            Self::Support => "support",
         }
     }
 }
@@ -268,6 +283,8 @@ impl Event {
             "moderator:revoke" => "Отзыв модератора",
             "reviewer:grant" => "Назначение по спорам",
             "reviewer:revoke" => "Отзыв права по спорам",
+            "support:grant" => "Назначение сотрудника поддержки",
+            "support:revoke" => "Отзыв права поддержки",
             "approved" => "Одобрение версии",
             "rejected" => "Отклонение",
             "revoked" => "Отзыв версии",

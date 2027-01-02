@@ -18,6 +18,7 @@
       <h2>Рабочие разделы</h2>
       {% if shell.admin_owner %}<a class="admin-link" href="/admin/accounts"><div><strong>Управление пользователями</strong><small>Аккаунты, статус, полномочия</small></div><span>→</span></a>{% endif %}
       {% if shell.moderator %}<a class="admin-link" href="/admin/moderation"><div><strong>Модерация публикаций</strong><small>Проверенные архивы и решения</small></div><span>→</span></a>{% endif %}
+      {% if shell.support_agent %}<a class="admin-link" href="/admin/support"><div><strong>Очередь поддержки</strong><small>Новые и назначенные обращения</small></div><span>→</span></a>{% endif %}
       {% if shell.refund_reviewer %}<a class="admin-link" href="/admin/disputes"><div><strong>Споры и возвраты</strong><small>Обращения покупателей</small></div><span>→</span></a>{% endif %}
       {% if shell.finance_owner %}
       <a class="admin-link" href="/admin/payouts"><div><strong>Контроль выплат</strong><small>История и состояние переводов</small></div><span>→</span></a>
@@ -30,6 +31,7 @@
       <ul class="admin-permissions">
         {% if shell.admin_owner %}<li>Владелец управления</li>{% endif %}
         {% if shell.moderator %}<li>Модерация ресурсов</li>{% endif %}
+        {% if shell.support_agent %}<li>Работа с обращениями</li>{% endif %}
         {% if shell.refund_reviewer %}<li>Рассмотрение споров</li>{% endif %}
         {% if shell.finance_owner %}<li>Финансовый контроль</li>{% endif %}
       </ul>

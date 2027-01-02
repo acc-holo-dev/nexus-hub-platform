@@ -1,0 +1,51 @@
+{% extends "layouts/base.html" %}
+{% block title %}{% if staff %}Очередь поддержки{% else %}Поддержка{% endif %} · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio support">
+  {% if staff %}
+  <h1>Очередь поддержки</h1>
+  {% include "partials/admin_nav.html" %}
+  {% else %}
+  <h1>Поддержка</h1>
+  {% endif %}
+  <div class="{% if !staff %}support-layout{% endif %}">
+    {% if !staff %}
+    <section class="about studio-panel">
+      <h2>Новое обращение</h2>
+      <form method="post" action="{{ root }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Тема<input name="subject" required minlength="3" maxlength="120" placeholder="Например, вопрос о скачивании"></label>
+        <label>Сообщение<textarea name="body" required maxlength="4000" rows="6"></textarea></label>
+        <button>Отправить обращение</button>
+      </form>
+    </section>
+    {% endif %}
+    <section class="about studio-panel">
+      <div class="row"><h2>{% if staff %}Новые и назначенные{% else %}Мои обращения{% endif %}</h2><span class="muted">Сначала новые</span></div>
+      {% for ticket in page.items %}
+      <article class="support-ticket-row">
+        <div>
+        {% if let Some(subject) = ticket.subject %}
+          <a class="studio-title" href="{{ root }}/{{ ticket.id }}">{{ subject }}</a>
+        {% else %}
+          <strong>Новое обращение</strong>
+        {% endif %}
+          <small>{{ ticket.date }} UTC</small>
+        </div>
+        {% if ticket.claimable %}
+        <form method="post" action="{{ root }}/{{ ticket.id }}/claim">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button>Взять в работу</button>
+        </form>
+        {% else %}
+        {% include "partials/ticket_status.html" %}
+        {% endif %}
+      </article>
+      {% else %}
+      <p class="empty">Обращений пока нет.</p>
+      {% endfor %}
+      {% let list = page %}{% include "partials/pagination.html" %}
+    </section>
+  </div>
+</div>
+{% endblock %}

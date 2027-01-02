@@ -12,6 +12,7 @@
         <div><dt>Почта</dt><dd>{{ email }}</dd></div>
         <div><dt>Владелец управления</dt><dd>{% if item.owner %}Да{% else %}Нет{% endif %}</dd></div>
         <div><dt>Модерация</dt><dd>{% if item.moderator %}Да{% else %}Нет{% endif %}</dd></div>
+        <div><dt>Поддержка</dt><dd>{% if item.support %}Да{% else %}Нет{% endif %}</dd></div>
         <div><dt>Споры</dt><dd>{% if item.reviewer %}Да{% else %}Нет{% endif %}</dd></div>
         <div><dt>Финансовый владелец</dt><dd>{% if item.finance %}Да{% else %}Нет{% endif %}</dd></div>
       </dl>

@@ -1,0 +1,42 @@
+{% extends "layouts/base.html" %}
+{% block title %}Обращение · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio support">
+  {% let ticket = thread.ticket %}
+  <a href="{{ root }}">← {% if staff %}Очередь поддержки{% else %}Мои обращения{% endif %}</a>
+  <div class="row support-heading">
+    <div><h1>{% if let Some(subject) = ticket.subject %}{{ subject }}{% endif %}</h1><p class="muted">{{ ticket.date }} UTC</p></div>
+    {% include "partials/ticket_status.html" %}
+  </div>
+  {% if staff %}{% include "partials/admin_nav.html" %}{% endif %}
+  <section class="about studio-panel">
+    <div class="row">
+      <h2>Переписка</h2>
+      {% if let Some(cursor) = thread.messages.next %}<a rel="next" href="?after={{ cursor }}">Более ранние сообщения</a>{% endif %}
+    </div>
+    <ol class="support-messages">
+      {% for message in thread.messages.items %}
+      <li class="support-message{% if message.staff %} support-message-staff{% endif %}">
+        <div><strong>{% if message.staff %}Поддержка{% else %}Автор обращения{% endif %}</strong><small>{{ message.date }} UTC</small></div>
+        <p>{{ message.body }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+    {% if ticket.closed %}
+    <p class="buyer-notice">Переписка сохранена. Обращение закрыто.</p>
+    {% else %}
+    <form method="post" action="{{ root }}/{{ ticket.id }}/reply">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Ответ<textarea name="body" rows="3" required maxlength="4000"></textarea></label>
+      <button>Отправить ответ</button>
+    </form>
+    {% if staff %}
+    <form class="support-close" method="post" action="{{ root }}/{{ ticket.id }}/close">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="admin-secondary">Закрыть обращение</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

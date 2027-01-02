@@ -20,6 +20,7 @@ pub struct Home {
 pub struct Shell {
     pub username: Option<String>,
     pub moderator: bool,
+    pub support_agent: bool,
     pub admin_owner: bool,
     pub refund_reviewer: bool,
     pub finance_owner: bool,
@@ -29,7 +30,11 @@ pub struct Shell {
 
 impl Shell {
     pub fn administration(&self) -> bool {
-        self.admin_owner || self.moderator || self.refund_reviewer || self.finance_owner
+        self.admin_owner
+            || self.moderator
+            || self.support_agent
+            || self.refund_reviewer
+            || self.finance_owner
     }
 }
 
@@ -191,6 +196,8 @@ pub enum AppError {
     CheckoutConflict,
     PublicationConflict,
     AdminConflict,
+    TicketClosed,
+    TicketQuota,
     AdminUnknown,
     Quota,
     Archive,
@@ -286,6 +293,14 @@ impl IntoResponse for AppError {
             Self::AdminUnknown => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Проверьте карточку аккаунта и журнал перед повтором. Запись могла сохраниться.",
+            ),
+            Self::TicketClosed => (
+                StatusCode::CONFLICT,
+                "Обращение закрыто. Для нового вопроса создайте обращение.",
+            ),
+            Self::TicketQuota => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "Достигнут лимит новых обращений. Повторите позже.",
             ),
             Self::AdminConflict => (
                 StatusCode::CONFLICT,
