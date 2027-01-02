@@ -6,7 +6,10 @@
   <a href="{{ ticket_root }}/{{ id }}">← Вернуться к обращению</a>
   <h1 class="support-heading">Уведомления по обращению</h1>
   {% else %}
-  <h1>Уведомления</h1>
+  <div class="notice-heading">
+    <h1>Уведомления</h1>
+    <a class="button admin-secondary" href="/cabinet/notifications/preferences">Настройки каналов</a>
+  </div>
   {% endif %}
   <p class="muted notification-live" data-live-status role="status" hidden></p>
   <section class="about studio-panel" aria-label="Лента уведомлений" data-notification-feed data-stream="{{ live_path }}">

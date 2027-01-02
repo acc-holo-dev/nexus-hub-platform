@@ -18,6 +18,7 @@ from native_support_files import attach
 
 INBOX = "/cabinet/notifications"
 READ = INBOX + "/read"
+PREFERENCES = INBOX + "/preferences"
 CABINET = "/cabinet/tickets"
 QUEUE = "/admin/support"
 
@@ -149,7 +150,9 @@ def exercise(base, pg, worker):
                 assert updates.readline() == guest_updates.readline() == b""
                 assert process.wait(timeout=8) == 0
 
-
+    # Снимок прежней схемы отличается только отсутствием новой таблицы.
+    assert pg.sql("SELECT count(*) FROM ops.notification_preferences") == b"0"
+    pg.sql("DROP TABLE ops.notification_preferences")
     pg.stop()
     pg.start()
     with site(port, env, base / "restart.log"):
@@ -182,11 +185,74 @@ def exercise(base, pg, worker):
         more = set(re.findall(r'data-notice="([^"]+)"', author.get(INBOX + link[1])))
         assert len(more) == 3 and not first & more
 
+        verify_preferences(pg, port, author, staff, other, recovered, guest_feed, reply_id)
+
+    with site(port, env, base / "preferences-restart.log"):
+        assert preference_state(author.get(PREFERENCES)) == (True, False)
+        assert preference_state(other.get(PREFERENCES)) == (True, True)
+        assert pg.sql(f"SELECT read_at FROM ops.notifications WHERE id='{reply_id}'") == original_read
+
+    pg.sql("ALTER TABLE ops.notification_preferences RENAME COLUMN enabled TO obsolete")
+    result = subprocess.run([worker, "schema"], env=env, capture_output=True, timeout=30)
+    assert result.returncode != 0 and pg.password.encode() not in result.stderr
+    pg.sql("ALTER TABLE ops.notification_preferences RENAME COLUMN obsolete TO enabled")
+
     pg.sql("ALTER TABLE ops.notifications RENAME COLUMN read_at TO obsolete")
     result = subprocess.run([worker, "schema"], env=env, capture_output=True, timeout=30)
     assert result.returncode != 0 and pg.password.encode() not in result.stderr
     pg.sql("ALTER TABLE ops.notifications RENAME COLUMN obsolete TO read_at")
     print("PASS account and guest notifications, private feeds, atomic rollback, session rotation, read state, restart and scoped live streams", flush=True)
+
+
+def preference_state(page):
+    return tuple(f'name="{key}" value="on" checked' in page for key in ("reply", "closed"))
+
+
+def verify_preferences(pg, port, author, staff, other, guest, guest_feed, old_notice):
+    unsigned = Client(port)
+    unsigned.get(PREFERENCES, 303)
+    unsigned.post(PREFERENCES, dict(csrf="none"), 303)
+    guest.get(PREFERENCES, 303)
+    assert PREFERENCES in author.get(INBOX) and PREFERENCES not in guest.get(guest_feed)
+    defaults = author.get(PREFERENCES)
+    assert preference_state(defaults) == (True, True)
+    proof = dict(csrf=form_value(defaults, "csrf"))
+    author.post(PREFERENCES, dict(csrf="invalid", closed="on"), 403)
+    other.post(PREFERENCES, proof, 403)
+    author.post(PREFERENCES, dict(proof, channel="webhook"), 422)
+    author.post(PREFERENCES, dict(proof, reply="invalid"), 422)
+    assert pg.sql("SELECT count(*) FROM ops.notification_preferences") == b"0"
+
+    saved = author.post(PREFERENCES, proof)
+    assert saved == PREFERENCES + "?saved=1"
+    assert preference_state(author.get(saved)) == (False, False)
+    assert "Настройки сохранены." in author.get(saved)
+    first = pg.sql("SELECT updated_at FROM ops.notification_preferences ORDER BY category")
+    assert author.post(PREFERENCES, proof) == saved
+    assert pg.sql("SELECT updated_at FROM ops.notification_preferences ORDER BY category") == first
+    assert preference_state(other.get(PREFERENCES)) == (True, True)
+
+    def support_case(client, subject):
+        ticket = client.post(CABINET, dict(csrf=csrf(client, CABINET), subject=subject, body="Вопрос."))
+        number = ticket.rsplit("/", 1)[1]
+        admin = QUEUE + "/" + number
+        staff.post(admin + "/claim", dict(csrf=csrf(staff, QUEUE)))
+        staff_proof = csrf(staff, admin)
+        staff.post(admin + "/reply", dict(csrf=staff_proof, body="Ответ службы поддержки."))
+        staff.post(admin + "/close", dict(csrf=staff_proof))
+        kinds = pg.sql(f"SELECT kind FROM ops.notifications WHERE ticket_id='{number}' ORDER BY kind")
+        assert "Ответ службы поддержки." in client.get(ticket)
+        return kinds.splitlines()
+
+    assert support_case(author, "Оба события отключены") == []
+    assert support_case(other, "Другой аккаунт") == [b"support_closed", b"support_reply"]
+    assert author.post(PREFERENCES, dict(proof, closed="on")) == saved
+    assert preference_state(author.get(PREFERENCES)) == (False, True)
+    assert support_case(author, "Только закрытие") == [b"support_closed"]
+    assert author.post(PREFERENCES, dict(proof, reply="on")) == saved
+    assert support_case(author, "Только ответ") == [b"support_reply"]
+    assert f'data-notice="{old_notice}"' in author.get(INBOX)
+    print("PASS channel defaults, private preferences, CSRF, repeat save and selective support notifications", flush=True)
 
 
 def verify_guest(pg, port, mail, guest, staff, other, account_notice):

@@ -361,3 +361,15 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
 .notice-row small { display:block; font-size:.8rem; color:var(--muted); margin-top:.3rem; }
 .notice-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
 .notice-actions form { margin:0; }
+
+.notice-heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap; margin-bottom:.65rem; }
+.notice-heading h1 { margin:0; }
+.notification-settings { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:1rem; align-items:start; }
+.notification-settings h2 { margin:0; font-size:1.15rem; }
+.notification-settings form { max-width:none; }
+.notification-settings .notification-option { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:.75rem; border-top:1px solid var(--edge); padding:.85rem 0; color:var(--ink); cursor:pointer; }
+.notification-option input { margin:0; }
+.notification-channels { margin:1rem 0 0; padding:0; list-style:none; }
+.notification-channels li { padding:.65rem 0; border-top:1px solid var(--edge); }
+.notification-saved { margin:.75rem 0 0; color:var(--link); }
+@media(max-width:62rem) { .notification-settings { grid-template-columns:minmax(0,1fr); } }

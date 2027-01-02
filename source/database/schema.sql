@@ -916,6 +916,21 @@ BEGIN
     CREATE INDEX IF NOT EXISTS notifications_guest_ticket_time
         ON ops.notifications(ticket_id,created_at DESC,id DESC) WHERE recipient IS NULL;
 
+    -- #71. Без явной настройки уведомления поддержки включены.
+    IF to_regclass('ops.notification_preferences') IS NULL THEN
+        CREATE TABLE ops.notification_preferences (
+            account_id uuid NOT NULL REFERENCES people.accounts(id) ON DELETE CASCADE,
+            category text NOT NULL CHECK(category IN ('support_reply','support_closed')),
+            channel text NOT NULL CHECK(channel='in_app'),
+            enabled boolean NOT NULL,
+            locale text NOT NULL DEFAULT 'ru',
+            updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            PRIMARY KEY(account_id,category,channel)
+        );
+    END IF;
+    PERFORM account_id,category,channel,enabled,locale,updated_at
+        FROM ops.notification_preferences LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

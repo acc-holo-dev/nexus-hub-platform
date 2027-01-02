@@ -7,6 +7,8 @@ use crate::{
     support::{self, guest},
 };
 
+pub mod preferences;
+
 pub(crate) enum SupportEvent {
     Reply(Uuid),
     Closed,
@@ -24,8 +26,13 @@ pub(crate) async fn record(
     // Для гостя получатель определяется только подтверждённым обращением.
     sqlx::query(
         "INSERT INTO ops.notifications(id,recipient,ticket_id,entry_id,kind)
-        SELECT $1,t.requester,t.id,$3,$4 FROM ops.tickets t WHERE t.id=$2 AND
-            (t.requester IS NOT NULL OR EXISTS (SELECT FROM ops.ticket_guest_access g WHERE g.ticket_id=t.id))",
+        SELECT $1,t.requester,t.id,$3,$4 FROM ops.tickets t
+        LEFT JOIN ops.notification_preferences p
+          ON p.account_id=t.requester AND p.category=$4 AND p.channel='in_app'
+        WHERE t.id=$2 AND (
+            (t.requester IS NOT NULL AND COALESCE(p.enabled, true))
+            OR (t.requester IS NULL AND EXISTS (SELECT FROM ops.ticket_guest_access g WHERE g.ticket_id=t.id))
+        )",
     )
     .bind(Uuid::now_v7())
     .bind(ticket)

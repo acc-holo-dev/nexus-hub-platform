@@ -103,6 +103,11 @@ pub fn router(app: App, authority: String) -> Router {
             get(crate::http::notifications::list),
         )
         .route(
+            "/cabinet/notifications/preferences",
+            get(crate::http::notifications::preferences::page)
+                .post(crate::http::notifications::preferences::save),
+        )
+        .route(
             "/cabinet/notifications/read",
             post(crate::http::notifications::mark_read),
         )
