@@ -134,7 +134,7 @@ fn unique_conflict(error: sqlx::Error) -> IdentityError {
     }
 }
 
-fn valid_email(email: &str) -> bool {
+pub(crate) fn valid_email(email: &str) -> bool {
     let Some((local, domain)) = email.split_once('@') else {
         return false;
     };

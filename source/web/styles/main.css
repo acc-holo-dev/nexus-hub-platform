@@ -345,3 +345,7 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
 .support-message p { margin:.4rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .support-close { border-top:1px solid var(--edge); padding-top:1rem; }
 @media(max-width:70rem) { .support-layout { grid-template-columns:minmax(0,1fr); } }
+
+.support-narrow { max-width:42rem; }
+.support-number { overflow-wrap:anywhere; }
+.support-number code { display:inline-block; color:var(--ink); }

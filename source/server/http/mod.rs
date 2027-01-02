@@ -31,8 +31,19 @@ pub fn cookie(headers: &HeaderMap, name: &str) -> Option<Token> {
 }
 
 pub fn set_cookie(response: &mut Response, name: &str, token: Option<&Token>, age_seconds: u32) {
+    set_scoped_cookie(response, name, token, age_seconds, "/");
+}
+
+fn set_scoped_cookie(
+    response: &mut Response,
+    name: &str,
+    token: Option<&Token>,
+    age_seconds: u32,
+    path: &str,
+) {
     let value = token.map(Token::encoded).unwrap_or_default();
-    let raw = format!("{name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age_seconds}");
+    let raw =
+        format!("{name}={value}; Path={path}; HttpOnly; SameSite=Strict; Max-Age={age_seconds}");
     if let Ok(header_value) = HeaderValue::from_str(&raw) {
         response
             .headers_mut()

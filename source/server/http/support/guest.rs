@@ -1,0 +1,228 @@
+use askama::Template;
+use axum::{
+    Form, Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use nexus_foundation::Pagination;
+use nexus_people::{identity::Token, support::guest};
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::{
+    app::App,
+    http::{FORM_COOKIE, check_csrf, cookie, set_cookie, set_scoped_cookie, shell},
+    view::{self, AppError, Shell},
+};
+
+use super::{Conversation, Reply};
+
+const GUEST_COOKIE: &str = "nexus_support";
+const ROOT: &str = "/support/tickets";
+
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route("/support", get(form))
+        .route(ROOT, post(submit))
+        .route("/support/pending", get(pending))
+        .route("/support/verify", get(verify_form).post(confirm))
+        .route("/support/access", get(access_form).post(recover))
+        .route("/support/tickets/{id}", get(thread))
+        .route("/support/tickets/{id}/reply", post(reply))
+}
+
+#[derive(Template)]
+#[template(path = "pages/workspace/support.html")]
+struct GuestPage {
+    shell: Shell,
+    step: &'static str,
+    csrf: String,
+    proof: Option<String>,
+    minutes: u32,
+}
+
+async fn page(
+    app: App,
+    headers: HeaderMap,
+    step: &'static str,
+    proof: Option<String>,
+) -> Result<Response, AppError> {
+    let shell = shell(&app, &headers, "support").await?;
+    if step == "form" && shell.username.is_some() {
+        return Ok(Redirect::to("/cabinet/tickets").into_response());
+    }
+    let previous = cookie(&headers, FORM_COOKIE);
+    let issue_cookie = previous.is_none();
+    let token = match previous {
+        Some(token) => token,
+        None => Token::generate()?,
+    };
+    let mut response = view::render(
+        StatusCode::OK,
+        GuestPage {
+            shell,
+            step,
+            csrf: token.csrf(),
+            proof,
+            minutes: guest::PROOF_MINUTES,
+        },
+    );
+    if issue_cookie {
+        set_cookie(&mut response, FORM_COOKIE, Some(&token), 30 * 60);
+    }
+    Ok(response)
+}
+
+async fn form(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+    page(app, headers, "form", None).await
+}
+
+async fn pending(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+    page(app, headers, "pending", None).await
+}
+
+async fn access_form(State(app): State<App>, headers: HeaderMap) -> Result<Response, AppError> {
+    page(app, headers, "access", None).await
+}
+
+#[derive(Deserialize)]
+struct Verification {
+    token: Option<String>,
+}
+
+async fn verify_form(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(query): Query<Verification>,
+) -> Result<Response, AppError> {
+    let proof = query
+        .token
+        .as_deref()
+        .and_then(Token::parse)
+        .map(|token| token.encoded());
+    page(app, headers, "verify", proof).await
+}
+
+fn form_csrf(headers: &HeaderMap, proof: &str) -> Result<(), AppError> {
+    let token = cookie(headers, FORM_COOKIE).ok_or(AppError::Csrf)?;
+    check_csrf(&token, proof)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Submission {
+    csrf: String,
+    email: String,
+    subject: String,
+    body: String,
+}
+
+async fn submit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(form): Form<Submission>,
+) -> Result<Redirect, AppError> {
+    form_csrf(&headers, &form.csrf)?;
+    let mut tx = app.pool.begin().await?;
+    let message = guest::submit(&mut tx, &form.email, &form.subject, &form.body).await?;
+    app.mailbox
+        .deliver_support(&app.origin, &message)
+        .await
+        .map_err(|_| AppError::Mailbox)?;
+    tx.commit().await?;
+    Ok(Redirect::to("/support/pending"))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Access {
+    csrf: String,
+    number: Uuid,
+    email: String,
+}
+
+async fn recover(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(form): Form<Access>,
+) -> Result<Redirect, AppError> {
+    form_csrf(&headers, &form.csrf)?;
+    let mut tx = app.pool.begin().await?;
+    if let Some(message) = guest::recover(&mut tx, form.number, &form.email).await? {
+        app.mailbox
+            .deliver_support(&app.origin, &message)
+            .await
+            .map_err(|_| AppError::Mailbox)?;
+    }
+    tx.commit().await?;
+    Ok(Redirect::to("/support/pending"))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confirmation {
+    csrf: String,
+    token: String,
+}
+
+async fn confirm(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Form(form): Form<Confirmation>,
+) -> Result<Response, AppError> {
+    form_csrf(&headers, &form.csrf)?;
+    let proof = Token::parse(&form.token).ok_or(AppError::SupportProof)?;
+    let mut tx = app.pool.begin().await?;
+    let (id, session) = guest::confirm(&mut tx, &proof).await?;
+    tx.commit().await?;
+    let path = format!("{ROOT}/{id}");
+    let mut response = Redirect::to(&path).into_response();
+    set_scoped_cookie(
+        &mut response,
+        GUEST_COOKIE,
+        Some(&session),
+        guest::SESSION_SECONDS,
+        &path,
+    );
+    Ok(response)
+}
+
+async fn thread(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
+    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    let mut tx = app.pool.begin().await?;
+    let thread = guest::thread(&mut tx, id, &session, page).await?;
+    tx.commit().await?;
+    let shell = shell(&app, &headers, "support").await?;
+    Ok(view::render(
+        StatusCode::OK,
+        Conversation {
+            shell,
+            thread,
+            staff: false,
+            guest: true,
+            root: ROOT,
+            csrf: session.csrf(),
+        },
+    ))
+}
+
+async fn reply(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Form(form): Form<Reply>,
+) -> Result<Redirect, AppError> {
+    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    check_csrf(&session, &form.csrf)?;
+    let mut tx = app.pool.begin().await?;
+    guest::reply(&mut tx, id, &session, &form.body).await?;
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{ROOT}/{id}")))
+}

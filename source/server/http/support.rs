@@ -1,3 +1,5 @@
+mod guest;
+
 use askama::Template;
 use axum::{
     Form, Router,
@@ -24,6 +26,8 @@ impl From<support::Error> for AppError {
     fn from(error: support::Error) -> Self {
         match error {
             support::Error::Missing => Self::NotFound,
+            support::Error::InvalidProof => Self::SupportProof,
+            support::Error::Token(error) => error.into(),
             support::Error::Closed => Self::TicketClosed,
             support::Error::Quota => Self::TicketQuota,
             support::Error::Invalid(message) => Self::Invalid(message),
@@ -34,6 +38,7 @@ impl From<support::Error> for AppError {
 
 pub fn routes() -> Router<App> {
     Router::new()
+        .merge(guest::routes())
         .route("/cabinet/tickets", get(customer_list).post(create))
         .route("/cabinet/tickets/{id}", get(customer_thread))
         .route("/cabinet/tickets/{id}/reply", post(customer_reply))
@@ -124,6 +129,7 @@ struct Conversation {
     shell: Shell,
     thread: Thread,
     staff: bool,
+    guest: bool,
     root: &'static str,
     csrf: String,
 }
@@ -164,6 +170,7 @@ async fn conversation(
             shell,
             thread,
             staff: matches!(side, Side::Staff),
+            guest: false,
             root: prefix(side),
             csrf: token.csrf(),
         },

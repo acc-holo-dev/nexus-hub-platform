@@ -1,5 +1,6 @@
 mod profile;
 mod registration;
+pub(crate) use registration::valid_email;
 mod session;
 
 use std::{fmt, sync::Arc};
@@ -127,7 +128,7 @@ impl Token {
         hex(&self.0)
     }
 
-    fn digest(&self) -> [u8; 32] {
+    pub(crate) fn digest(&self) -> [u8; 32] {
         Sha256::digest(self.0).into()
     }
 
