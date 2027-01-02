@@ -269,34 +269,46 @@ pub async fn resolve(
 struct Queue {
     shell: crate::view::Shell,
     csrf: String,
-    items: Vec<(Uuid, String, i64, String, String)>,
+    items: nexus_foundation::Page<(Uuid, String, i64, String, String)>,
 }
 
 pub async fn queue(
     State(app): State<App>,
     headers: HeaderMap,
+    axum::extract::Query(page): axum::extract::Query<nexus_foundation::Pagination>,
 ) -> Result<axum::response::Response, AppError> {
     let (token, user) = crate::http::authenticate(&app, &headers).await?;
     let actor = user.account_id();
-    let allowed: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT FROM ops.refund_reviewers WHERE account_id=$1)")
-            .bind(actor)
-            .fetch_one(&app.pool)
-            .await?;
-    if !allowed {
+    let mut tx = app.pool.begin().await?;
+    user.lock(&mut tx).await?;
+    if sqlx::query("SELECT account_id FROM ops.refund_reviewers WHERE account_id=$1 FOR SHARE")
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_none()
+    {
         return Err(AppError::NotFound);
     }
-    let items=sqlx::query_as("SELECT r.id,o.title,r.amount,r.reason,
+    let (at, id, limit) = page.bounds();
+    let rows=sqlx::query_as("SELECT r.id,o.title,r.amount,r.reason,
  CASE WHEN r.state='review' AND EXISTS(SELECT FROM money.payouts p WHERE p.order_id=r.order_id AND p.state='paid')
  AND EXISTS(SELECT FROM ops.finance_owners WHERE account_id=$1) THEN
- CASE WHEN r.decision='bank_paid' THEN 'bank_after' ELSE 'after' END ELSE r.state END
+ CASE WHEN r.decision='bank_paid' THEN 'bank_after' ELSE 'after' END ELSE r.state END,
+ (extract(epoch FROM r.created_at)*1000000)::bigint
  FROM market.refunds r JOIN market.orders o ON o.id=r.order_id
- JOIN ops.refund_reviewers a ON a.account_id=$1 WHERE $1 NOT IN (o.buyer,o.seller) AND r.state NOT IN ('paid','rejected') ORDER BY r.created_at,r.id")
- .bind(actor).fetch_all(&app.pool).await?;
+ WHERE $1 NOT IN (o.buyer,o.seller) AND r.state NOT IN ('paid','rejected')
+ AND ($2::bigint IS NULL OR (r.created_at,r.id)>(TIMESTAMPTZ 'epoch'+$2::bigint*interval '1 microsecond',$3::uuid))
+ ORDER BY r.created_at,r.id LIMIT $4")
+ .bind(actor).bind(at).bind(id).bind(limit).fetch_all(&mut *tx).await?;
+    let items =
+        nexus_foundation::Page::from_rows(rows, |(id, title, amount, reason, state, at)| {
+            ((id, title, amount, reason, state), at, id)
+        });
+    tx.commit().await?;
     Ok(crate::view::render(
         StatusCode::OK,
         Queue {
-            shell: crate::http::member_shell(&app, &user, "cabinet").await?,
+            shell: crate::http::member_shell(&app, &user, "admin-disputes").await?,
             csrf: token.csrf(),
             items,
         },

@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod admin;
 pub mod checkout;
 pub mod covers;
 pub mod library;
@@ -74,9 +75,13 @@ pub async fn member_shell(
     principal: &Principal,
     section: &'static str,
 ) -> Result<Shell, AppError> {
+    let roles = nexus_people::admin::roles(&app.pool, principal.account_id()).await?;
     Ok(Shell {
         username: Some(principal.username.clone()),
-        moderator: app.resources.can_moderate(principal.account_id()).await?,
+        moderator: roles.moderator,
+        admin_owner: roles.owner,
+        refund_reviewer: app.mock.is_some() && roles.reviewer,
+        finance_owner: app.mock.is_some() && roles.finance,
         library: app.mock.is_some(),
         section,
     })

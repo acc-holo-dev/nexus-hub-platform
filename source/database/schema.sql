@@ -771,6 +771,32 @@ BEGIN
         RAISE EXCEPTION 'incomplete owner audit' USING ERRCODE='NH002';
     END IF;
 
+    -- #57: собственник управления отделён от владельца финансов.
+    IF to_regclass('ops.admin_owners') IS NULL AND to_regclass('ops.role_events') IS NULL THEN
+        ALTER TABLE ops.finance_access DROP CONSTRAINT finance_access_operation_check;
+        ALTER TABLE ops.finance_access ADD CONSTRAINT finance_access_operation_check
+            CHECK(operation IN ('view','export','payouts'));
+        CREATE TABLE ops.admin_owners(account_id uuid PRIMARY KEY REFERENCES people.accounts(id));
+        CREATE TABLE ops.role_events (
+            id uuid PRIMARY KEY,
+            actor uuid REFERENCES people.accounts(id),
+            target uuid NOT NULL REFERENCES people.accounts(id),
+            role text NOT NULL CHECK(role IN ('owner','moderator','reviewer')),
+            enabled boolean NOT NULL,
+            reason text NOT NULL CHECK(char_length(btrim(reason)) BETWEEN 1 AND 500),
+            recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        );
+        CREATE INDEX role_events_time ON ops.role_events(recorded_at DESC,id DESC);
+        CREATE TRIGGER keep_role_events BEFORE UPDATE OR DELETE OR TRUNCATE ON ops.role_events
+            FOR EACH STATEMENT EXECUTE FUNCTION market.reject_change();
+    END IF;
+    PERFORM account_id FROM ops.admin_owners LIMIT 0;
+    PERFORM id,actor,target,role,enabled,reason,recorded_at FROM ops.role_events LIMIT 0;
+    IF NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid='ops.role_events'::regclass
+        AND tgname='keep_role_events' AND tgenabled IN ('O','A')) THEN
+        RAISE EXCEPTION 'incomplete administration audit' USING ERRCODE='NH002';
+    END IF;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

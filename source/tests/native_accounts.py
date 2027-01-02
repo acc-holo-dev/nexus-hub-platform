@@ -427,9 +427,82 @@ def verify_pages(postgres, port, cookies):
     print("PASS 5 lists of 101 tied rows, concurrent insert, role grant and revoke, malformed cursor", flush=True)
 
 
+def verify_administration(pg, port, cookies, worker, env):
+    sql = pg.sql
+    owner, member = (Client(port, dict(c)) for c in cookies[:2])
+    guest = Client(port)
+    target = sql("SELECT account_id FROM people.usernames WHERE key='bob'").decode()
+    path = "/admin/accounts/" + target
+    for url in ("/admin", "/admin/accounts", path, "/admin/audit"):
+        guest.get(url, 303)
+        member.get(url, 404)
+    run([worker, "admin-owner", "grant", "alice"], env=env)
+    assert "Административная панель" in owner.get("/admin")
+    assert "bob@example.test" in owner.get(path)
+    assert "bob@example.test" not in owner.get("/admin/accounts")
+    assert 'href="/admin/finance"' not in owner.get("/admin")
+    assert 'href="/admin/moderation"' not in owner.get("/admin")
+    command = dict(csrf=csrf(owner, path), role="moderator", enabled="true", expected="false",
+                   reason="Назначение для проверки", password=PASSWORD)
+    member.post(path, dict(command, csrf=csrf(member, "/cabinet")), 404)
+    owner.post(path, dict(command, csrf="bad"), 403)
+    owner.post(path, dict(command, password="wrong"), 401)
+    for role in ("owner", "finance"):
+        owner.post(path, dict(command, role=role), 422)
+    def grant(_):
+        return Client(port, owner.cookies.copy()).post(path, command, (303, 409))
+
+    with ThreadPoolExecutor(2) as threads:
+        assert list(threads.map(grant, range(2))).count(path) == 1
+    owner.post(path, command, 409)
+    assert 'href="/admin/moderation"' in member.get("/admin")
+    member.get("/admin/accounts", 404)
+    member.get("/admin/audit", 404)
+    member.get("/admin/moderation")
+    owner.post(path, dict(command, enabled="false", expected="true", reason="Отзыв для проверки"))
+    member.get("/admin/moderation", 403)
+    member.get("/admin", 404)
+    owner.post(path, dict(command, role="reviewer", reason="Назначение по спорам"))
+    member.get("/admin", 404)
+    assert 'href="/admin/disputes"' not in member.get("/cabinet")
+    audit = owner.get("/admin/audit")
+    for reason in ("Назначение для проверки", "Отзыв для проверки", "Назначение по спорам", "Локальный оператор"):
+        assert reason in audit
+    assert sql("SELECT count(*) FROM ops.role_events") == b"4"
+    sql("""
+      WITH a AS (
+        INSERT INTO people.accounts(id,public_id,email_norm,email_delivery,password_phc)
+        SELECT gen_random_uuid(),gen_random_uuid(),'adminpage'||n||'@example.test',
+            'adminpage'||n||'@example.test','fixture' FROM generate_series(1,101)n RETURNING id,email_norm
+      ), u AS (
+        INSERT INTO people.usernames(key,account_id) SELECT split_part(email_norm,'@',1),id FROM a
+      )
+      INSERT INTO people.profiles(account_id,display_name) SELECT id,split_part(email_norm,'@',1) FROM a
+    """)
+    links = set()
+    url = "/admin/accounts?q=adminpage"
+    for count in (50, 50, 1):
+        page = owner.get(url)
+        found = set(re.findall(r'data-account="([^"]+)"', page))
+        assert len(found) == count and not found & links
+        links |= found
+        more = re.search(r'rel="next" href="([^"]+)"', page)
+        if more:
+            url = "/admin/accounts" + more[1].replace("&amp;", "&")
+        else:
+            assert count == 1
+    assert len(links) == 101
+    owner.get("/admin/accounts?after=bad", 400)
+    run([worker, "admin-owner", "revoke", "alice"], env=env)
+    owner.get("/admin/accounts", 404)
+    run([worker, "admin-owner", "grant", "alice"], env=env)
+    print("PASS administration roles, audit, stale form, CSRF, password, pagination and immediate revoke", flush=True)
+
+
 def after_restart(port, cookie_sets):
     alice, bob, revoked = (Client(port, cookies) for cookies in cookie_sets)
     assert "Алиса" in alice.get("/cabinet")
+    assert "Назначение по спорам" in alice.get("/admin/audit")
     assert "bob@example.test" in bob.get("/cabinet")
     assert "public bio" in Client(port).get("/profile/alice")
     assert revoked.request("GET", "/cabinet", 303)[0] == "/login"
@@ -463,6 +536,10 @@ def verify_schema(postgres, worker, environment):
     failed = subprocess.run([worker, "schema"], env=environment, capture_output=True, timeout=30)
     assert failed.returncode != 0 and postgres.password.encode() not in failed.stderr
     sql("ALTER TABLE money.journal ENABLE TRIGGER post_journal")
+    sql("ALTER TABLE ops.role_events DISABLE TRIGGER keep_role_events")
+    failed = subprocess.run([worker, "schema"], env=environment, capture_output=True, timeout=30)
+    assert failed.returncode != 0 and postgres.password.encode() not in failed.stderr
+    sql("ALTER TABLE ops.role_events ENABLE TRIGGER keep_role_events")
     sql("UPDATE ops.storage_limits SET max_owner_files = 128")
     print("PASS concurrent schema initialization, preserved quota and incomplete schema refusal", flush=True)
 
@@ -523,6 +600,7 @@ def main():
             with site(port, environment, base / "app.log"):
                 cookies = first_run(port, mailbox)
                 verify_pages(postgres, port, cookies)
+                verify_administration(postgres, port, cookies, worker, environment)
             postgres.stop()
             postgres.start()
             with site(port, environment, base / "restarted.log"):

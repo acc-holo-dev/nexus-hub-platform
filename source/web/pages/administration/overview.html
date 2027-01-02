@@ -1,0 +1,40 @@
+{% extends "layouts/base.html" %}
+{% block title %}Управление · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio admin">
+  <h1>Административная панель</h1>
+  {% include "partials/admin_nav.html" %}
+  <div class="studio-metrics">
+    {% if shell.admin_owner %}<div><small>Пользователи</small><strong>{{ metrics.accounts }}</strong><small>Подтверждённых: {{ metrics.active }}</small></div>{% endif %}
+    {% if shell.moderator %}<div><small>На модерации</small><strong>{{ metrics.review }}</strong><small>В карантине: {{ metrics.pending }}</small></div>{% endif %}
+    {% if shell.refund_reviewer %}<div><small>Открытые споры Mock</small><strong>{{ metrics.disputes }}</strong></div>{% endif %}
+    {% if shell.finance_owner %}
+    <div><small>Выплаты на проверке</small><strong>{{ metrics.payouts }}</strong></div>
+    <div><small>Расхождения Mock</small><strong>{{ metrics.mismatches }}</strong></div>
+    {% endif %}
+  </div>
+  <div class="admin-board">
+    <section class="about studio-panel">
+      <h2>Рабочие разделы</h2>
+      {% if shell.admin_owner %}<a class="admin-link" href="/admin/accounts"><div><strong>Управление пользователями</strong><small>Аккаунты, статус, полномочия</small></div><span>→</span></a>{% endif %}
+      {% if shell.moderator %}<a class="admin-link" href="/admin/moderation"><div><strong>Модерация публикаций</strong><small>Проверенные архивы и решения</small></div><span>→</span></a>{% endif %}
+      {% if shell.refund_reviewer %}<a class="admin-link" href="/admin/disputes"><div><strong>Споры и возвраты</strong><small>Обращения покупателей</small></div><span>→</span></a>{% endif %}
+      {% if shell.finance_owner %}
+      <a class="admin-link" href="/admin/payouts"><div><strong>Контроль выплат</strong><small>История и состояние переводов</small></div><span>→</span></a>
+      <a class="admin-link" href="/admin/finance"><div><strong>Финансовая сверка</strong><small>Реестр и подтверждённые доплаты</small></div><span>→</span></a>
+      {% endif %}
+      {% if shell.admin_owner %}<a class="admin-link" href="/admin/audit"><div><strong>Журнал действий</strong><small>Изменения ролей и решения</small></div><span>→</span></a>{% endif %}
+    </section>
+    <section class="about studio-panel">
+      <h2>Ваши полномочия</h2>
+      <ul class="admin-permissions">
+        {% if shell.admin_owner %}<li>Владелец управления</li>{% endif %}
+        {% if shell.moderator %}<li>Модерация ресурсов</li>{% endif %}
+        {% if shell.refund_reviewer %}<li>Рассмотрение споров</li>{% endif %}
+        {% if shell.finance_owner %}<li>Финансовый контроль</li>{% endif %}
+      </ul>
+      {% if shell.refund_reviewer || shell.finance_owner %}<p class="buyer-notice"><strong>Mock</strong> · тестовые расчёты.</p>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

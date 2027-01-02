@@ -130,7 +130,7 @@ async fn report(
     Ok(view::render(
         StatusCode::OK,
         Report {
-            shell: member_shell(&app, &user, "cabinet").await?,
+            shell: member_shell(&app, &user, "admin-finance").await?,
             csrf: token.csrf(),
             mode,
             total,

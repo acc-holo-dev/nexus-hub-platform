@@ -46,7 +46,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     match args.as_slice() {
         [arg] if matches!(arg.as_str(), "--help" | "-h") => {
             println!(
-                "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]\n\
+                "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | admin-owner grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
                  NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)\nNEXUS_PAYMENTS: off (default) or mock with NEXUS_ENV=test"
@@ -72,25 +72,31 @@ async fn run() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         [command, action, username]
-            if command == "moderator" && matches!(action.as_str(), "grant" | "revoke") =>
+            if matches!(command.as_str(), "moderator" | "admin-owner")
+                && matches!(action.as_str(), "grant" | "revoke") =>
         {
+            use nexus_people::admin::{self, ChangeError, Role};
             let pool = db::open().await?;
-            Resources::new(pool.clone())
-                .set_moderator(username, action == "grant")
+            let role = if command == "admin-owner" {
+                Role::Owner
+            } else {
+                Role::Moderator
+            };
+            admin::bootstrap(&pool, username, role, action == "grant")
                 .await
                 .map_err(|error| match error {
-                    nexus_market::resources::Error::NotFound => "Подтверждённый аккаунт не найден.",
-                    _ => "Не удалось изменить права модерации.",
+                    ChangeError::Missing => "Подтверждённый аккаунт не найден.",
+                    _ => "Не удалось изменить права.",
                 })?;
             pool.close().await;
-            println!("Права модерации обновлены.");
+            println!("Права обновлены.");
             return Ok(());
         }
         [] => {}
         [arg] if arg == "serve" => {}
         _ => {
             return Err(
-                "Usage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]".into(),
+                "Usage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | admin-owner grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]".into(),
             );
         }
     }

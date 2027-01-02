@@ -5,27 +5,6 @@ use uuid::Uuid;
 use super::{Archive, Error, Resources, Review, ReviewItem};
 
 impl Resources {
-    pub async fn set_moderator(&self, username: &str, enabled: bool) -> Result<(), Error> {
-        let account: Uuid = sqlx::query_scalar(
-            "SELECT a.id FROM people.accounts a JOIN people.usernames u ON u.account_id = a.id
-             WHERE u.key = $1 AND u.kind = 'current' AND a.status = 'active'",
-        )
-        .bind(username.trim().to_ascii_lowercase())
-        .fetch_optional(&self.0)
-        .await?
-        .ok_or(Error::NotFound)?;
-        let statement = if enabled {
-            "INSERT INTO ops.publication_moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING"
-        } else {
-            "DELETE FROM ops.publication_moderators WHERE account_id = $1"
-        };
-        sqlx::query(statement)
-            .bind(account)
-            .execute(&self.0)
-            .await?;
-        Ok(())
-    }
-
     pub async fn can_moderate(&self, actor: Uuid) -> Result<bool, Error> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM ops.publication_moderators WHERE account_id = $1)",
@@ -49,6 +28,7 @@ impl Resources {
              FROM market.versions v JOIN market.products p ON p.id = v.product_id
              JOIN people.usernames u ON u.account_id = p.owner_id AND u.kind = 'current' LEFT JOIN market.version_notes n ON n.version_id=v.id
              WHERE v.state = 'pending_review' AND p.owner_id <> $1 AND v.delivery IN ('free','entitled')
+               AND EXISTS(SELECT FROM ops.publication_moderators WHERE account_id=$1)
                AND ($2::bigint IS NULL OR (v.created_at, v.id) >
                     (TIMESTAMPTZ 'epoch' + $2::bigint * interval '1 microsecond', $3::uuid))
              ORDER BY v.created_at ASC, v.id ASC LIMIT $4",

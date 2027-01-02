@@ -226,6 +226,19 @@ def exercise(base, pg):
         report = mod.get(panel)
         assert legacy not in report and "Расхождения остатков — 0" in report
         assert "Расхождения реестра — 0" in report and "Ожидают сверки — 0" in report
+        payouts = mod.get("/admin/payouts")
+        assert legacy in payouts and "Выплачено" in payouts and "mock-a" not in payouts and "mock-b" not in payouts
+        buyer.get("/admin/payouts", 404)
+        assert pg.sql("SELECT count(*) FROM ops.finance_access WHERE operation='payouts' AND allowed") == b"1"
+        assert pg.sql("SELECT count(*) FROM ops.finance_access WHERE operation='payouts' AND NOT allowed") == b"1"
+        mod.get("/admin/accounts", 404)
+        pg.sql("INSERT INTO ops.admin_owners SELECT account_id FROM people.usernames WHERE key='carol'")
+        audit = mod.get("/admin/audit")
+        assert "Просмотр выплат" in audit and "Компенсация недоплаты" in audit
+        pg.sql("DELETE FROM ops.finance_owners WHERE account_id=(SELECT account_id FROM people.usernames WHERE key='carol')")
+        mod.get("/admin/payouts", 404)
+        assert "Компенсация недоплаты" not in mod.get("/admin/audit")
+        pg.sql("INSERT INTO ops.finance_owners SELECT account_id FROM people.usernames WHERE key='carol'")
         assert pg.sql("SELECT count(*) FROM money.payout_shortfalls") == b"0"
         assert pg.sql("SELECT count(*) FROM money.reconciliation WHERE kind='correction' AND matched") == b"1"
         assert pg.sql("SELECT count(*) FROM money.journal WHERE effect_kind='mock_compensation'") == b"2"
