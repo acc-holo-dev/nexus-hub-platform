@@ -1,3 +1,5 @@
+pub(crate) mod live;
+
 use askama::Template;
 use axum::{
     Form,
@@ -27,6 +29,7 @@ struct Inbox {
     guest_ticket: Option<Uuid>,
     ticket_root: &'static str,
     read_path: String,
+    live_path: String,
 }
 
 pub async fn list(
@@ -34,7 +37,11 @@ pub async fn list(
     headers: HeaderMap,
     Query(page): Query<Pagination>,
 ) -> Result<Response, AppError> {
-    let (token, user) = super::authenticate(&app, &headers).await?;
+    let (token, user) = if live::passive_request(&headers) {
+        live::account(&app, &headers).await?
+    } else {
+        super::authenticate(&app, &headers).await?
+    };
     let account = user.account_id();
     let mut tx = app.pool.begin().await?;
     user.lock(&mut tx).await?;
@@ -57,6 +64,10 @@ pub(crate) fn render(
         ),
         None => ("/cabinet/tickets", format!("{URL}/read")),
     };
+    let live_path = match guest_ticket {
+        Some(id) => format!("/support/tickets/{id}/notifications/events"),
+        None => "/events/notifications".to_owned(),
+    };
     view::render(
         StatusCode::OK,
         Inbox {
@@ -67,6 +78,7 @@ pub(crate) fn render(
             guest_ticket,
             ticket_root,
             read_path,
+            live_path,
         },
     )
 }
@@ -90,5 +102,6 @@ pub async fn mark_read(
         return Err(AppError::NotFound);
     }
     tx.commit().await?;
+    live::wake();
     Ok(Redirect::to(URL))
 }

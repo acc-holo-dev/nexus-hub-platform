@@ -85,6 +85,38 @@ pub async fn for_guest(
     Ok(list(tx, Audience::GuestTicket(ticket), page).await?)
 }
 
+pub async fn revision_for_account(
+    tx: &mut Transaction<'_, Postgres>,
+    recipient: Uuid,
+) -> Result<(i64, i64), sqlx::Error> {
+    revision(tx, Audience::Account(recipient)).await
+}
+
+pub async fn revision_for_guest(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    session: &Token,
+) -> Result<(i64, i64), support::Error> {
+    guest::authorize(tx, ticket, session).await?;
+    Ok(revision(tx, Audience::GuestTicket(ticket)).await?)
+}
+
+async fn revision(
+    tx: &mut Transaction<'_, Postgres>,
+    audience: Audience,
+) -> Result<(i64, i64), sqlx::Error> {
+    let (filter, scope) = audience.filter();
+    // В этой ленте события добавляются, а отметка чтения движется только вперёд.
+    sqlx::query_as(&format!(
+        "SELECT count(*),count(*) FILTER(WHERE n.read_at IS NULL)
+        FROM ops.notifications n JOIN ops.tickets t ON t.id=n.ticket_id
+          AND t.requester IS NOT DISTINCT FROM n.recipient WHERE {filter}"
+    ))
+    .bind(scope)
+    .fetch_one(&mut **tx)
+    .await
+}
+
 async fn list(
     tx: &mut Transaction<'_, Postgres>,
     audience: Audience,

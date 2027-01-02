@@ -8,7 +8,8 @@
   {% else %}
   <h1>Уведомления</h1>
   {% endif %}
-  <section class="about studio-panel" aria-label="Лента уведомлений">
+  <p class="muted notification-live" data-live-status role="status" hidden></p>
+  <section class="about studio-panel" aria-label="Лента уведомлений" data-notification-feed data-stream="{{ live_path }}">
     <div class="row"><span class="muted">Непрочитанных: {{ unread }}</span></div>
     {% for item in page.items %}
     <article class="notice-row" data-notice="{{ item.id }}">
@@ -36,4 +37,5 @@
     {% let list = page %}{% include "partials/pagination.html" %}
   </section>
 </div>
+<script src="/assets/notifications.js" defer></script>
 {% endblock %}

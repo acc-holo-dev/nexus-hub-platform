@@ -21,6 +21,7 @@ path = "server/main.rs"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 percent-encoding = "2"
 nexus-foundation = { path = "module/foundation" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 httpdate = "1"
 askama = { version = "0.14", default-features = false, features = ["config", "derive", "std"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "multipart", "query", "tokio"] }

@@ -112,17 +112,7 @@ impl Identity {
 
     pub async fn principal(&self, token: &Token) -> Result<Option<Principal>, IdentityError> {
         let mut transaction = self.pool.begin().await?;
-        let ids: Option<(Uuid, Uuid, String)> = sqlx::query_as(
-            "SELECT s.id, s.account_id, u.key FROM people.sessions s
-             JOIN people.accounts a ON a.id = s.account_id
-             JOIN people.usernames u ON u.account_id = s.account_id AND u.kind = 'current'
-             WHERE s.subject_hash = $1 AND s.revoked_at IS NULL AND s.idle_until > now()
-             AND s.absolute_until > now() AND a.status = 'active' AND a.auth_epoch = s.auth_epoch",
-        )
-        .bind(token.digest().as_slice())
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some((session_id, account_id, username)) = ids else {
+        let Some(principal) = find_principal(&mut transaction, token).await? else {
             return Ok(None);
         };
         // Продлеваем idle не чаще раза в минуту, всегда в пределах абсолютного срока.
@@ -131,15 +121,20 @@ impl Identity {
              WHERE id = $1 AND revoked_at IS NULL AND idle_until > now()
              AND idle_until < LEAST(absolute_until, now() + interval '29 minutes')",
         )
-        .bind(session_id)
+        .bind(principal.session_id)
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
-        Ok(Some(Principal {
-            username,
-            session_id,
-            account_id,
-        }))
+        Ok(Some(principal))
+    }
+
+    /// Фоновая лента не продлевает срок бездействия.
+    pub async fn passive_principal(
+        &self,
+        token: &Token,
+    ) -> Result<Option<Principal>, IdentityError> {
+        let mut connection = self.pool.acquire().await?;
+        find_principal(&mut connection, token).await
     }
 
     pub async fn sessions(
@@ -186,6 +181,27 @@ impl Identity {
         transaction.commit().await?;
         Ok(())
     }
+}
+
+async fn find_principal(
+    connection: &mut sqlx::PgConnection,
+    token: &Token,
+) -> Result<Option<Principal>, IdentityError> {
+    let ids: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+        "SELECT s.id, s.account_id, u.key FROM people.sessions s
+             JOIN people.accounts a ON a.id = s.account_id
+             JOIN people.usernames u ON u.account_id = s.account_id AND u.kind = 'current'
+             WHERE s.subject_hash = $1 AND s.revoked_at IS NULL AND s.idle_until > now()
+             AND s.absolute_until > now() AND a.status = 'active' AND a.auth_epoch = s.auth_epoch",
+    )
+    .bind(token.digest().as_slice())
+    .fetch_optional(connection)
+    .await?;
+    Ok(ids.map(|(session_id, account_id, username)| Principal {
+        username,
+        session_id,
+        account_id,
+    }))
 }
 
 pub(super) async fn lock_current_session(
