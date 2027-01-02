@@ -1,0 +1,34 @@
+{% extends "layouts/base.html" %}
+{% block title %}Уведомления · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio notifications">
+  <h1>Уведомления</h1>
+  <section class="about studio-panel" aria-label="Лента уведомлений">
+    <div class="row"><span class="muted">Непрочитанных: {{ unread }}</span></div>
+    {% for item in page.items %}
+    <article class="notice-row" data-notice="{{ item.id }}">
+      <div>
+        <p class="notice-kind">{% if item.reply %}Поддержка ответила{% else %}Обращение закрыто{% endif %}</p>
+        <a class="studio-title" href="/cabinet/tickets/{{ item.ticket_id }}">{{ item.subject }}</a>
+        <small>{{ item.date }} UTC</small>
+      </div>
+      <div class="notice-actions">
+        {% if item.unread %}
+        <span class="status-chip" data-state="published">Новое</span>
+        <form method="post" action="/cabinet/notifications/read">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="id" value="{{ item.id }}">
+          <button class="admin-secondary">Отметить прочитанным</button>
+        </form>
+        {% else %}
+        <span class="status-chip" data-state="revoked">Прочитано</span>
+        {% endif %}
+      </div>
+    </article>
+    {% else %}
+    <p class="empty">Уведомлений пока нет.</p>
+    {% endfor %}
+    {% let list = page %}{% include "partials/pagination.html" %}
+  </section>
+</div>
+{% endblock %}

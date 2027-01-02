@@ -1,0 +1,146 @@
+"""Приёмка уведомлений P25 через HTTP и нативную PostgreSQL."""
+import os
+import re
+import subprocess
+import sys
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from native_accounts import (ROOT, WINDOWS, Client, NativePostgres, csrf, form_value,
+                             free_port, login, register, site)
+from native_support_files import attach
+
+INBOX = "/cabinet/notifications"
+READ = INBOX + "/read"
+CABINET = "/cabinet/tickets"
+QUEUE = "/admin/support"
+
+
+def exercise(base, pg, worker):
+    port = free_port()
+    mail = base / "mail"
+    env = dict(os.environ, NEXUS_DATABASE_URL=pg.dsn, NEXUS_MAILBOX_DIR=str(mail),
+               NEXUS_STORAGE_DIR=str(base / "objects"), NEXUS_PAYMENTS="off",
+               NEXUS_ANTIVIRUS_POLICY="local-structural")
+    author, staff, other, guest = (Client(port) for _ in range(4))
+    with site(port, env, base / "app.log"):
+        for account, name in ((author, "author"), (staff, "agent"), (other, "other")):
+            register(account, name, mail)
+            login(account, name)
+        pg.sql("INSERT INTO ops.support_agents SELECT account_id FROM people.usernames WHERE key='agent'")
+        guest.get(INBOX, 303)
+        guest.post(READ, dict(csrf="none", id=str(uuid.uuid4())), 303)
+        assert "Уведомлений пока нет." in author.get(INBOX)
+        ticket = author.post(CABINET, dict(csrf=csrf(author, CABINET), subject="Проверка уведомлений",
+                                          body="Исходный закрытый текст поддержки."))
+        number = ticket.rsplit("/", 1)[1]
+        admin = QUEUE + "/" + number
+        staff.post(admin + "/claim", dict(csrf=csrf(staff, QUEUE)))
+        staff_proof = csrf(staff, admin)
+        author.post(ticket + "/reply", dict(csrf=csrf(author, ticket), body="Уточнение автора."))
+        assert pg.sql("SELECT count(*) FROM ops.notifications") == b"0"
+
+        # Если событие не записалось, сообщение, файл и изменение статуса также откатываются.
+        pg.sql("ALTER TABLE ops.notifications ADD CONSTRAINT fixture_refusal CHECK(false) NOT VALID")
+        counts = "SELECT (SELECT count(*) FROM ops.ticket_entries),(SELECT count(*) FROM ops.ticket_attachments)"
+        before = pg.sql(counts)
+        attach(staff, admin, staff_proof, [("note.txt", b"fixture")], 503)
+        staff.post(admin + "/close", dict(csrf=staff_proof), 503)
+        assert pg.sql(counts) == before
+        assert pg.sql("SELECT count(*) FROM ops.tickets WHERE closed_at IS NOT NULL") == b"0"
+        pg.sql("ALTER TABLE ops.notifications DROP CONSTRAINT fixture_refusal")
+
+        staff.post(admin + "/reply", dict(csrf=staff_proof, body="Закрытый текст ответа сотрудника."))
+        after_reply = author.get(INBOX)
+        assert "Поддержка ответила" in after_reply and "Непрочитанных: 1" in after_reply
+        assert f'href="{ticket}"' in after_reply
+        assert "Закрытый текст ответа сотрудника." not in after_reply
+        assert "Уведомлений пока нет." in other.get(INBOX)
+        assert "Уведомлений пока нет." in staff.get(INBOX)
+        reply_id = pg.sql("SELECT id FROM ops.notifications WHERE kind='support_reply'").decode()
+        read = dict(csrf=csrf(author, INBOX), id=reply_id)
+        other.post(READ, dict(read, csrf=csrf(other, "/cabinet")), 404)
+        author.post(READ, dict(read, csrf="bad"), 403)
+        assert author.post(READ, read) == INBOX
+        original_read = pg.sql("SELECT read_at FROM ops.notifications WHERE kind='support_reply'")
+        assert original_read
+        assert author.post(READ, read) == INBOX
+        assert pg.sql("SELECT read_at FROM ops.notifications WHERE kind='support_reply'") == original_read
+
+        def close(_):
+            return Client(port, staff.cookies.copy()).post(admin + "/close", dict(csrf=staff_proof))
+
+        with ThreadPoolExecutor(2) as threads:
+            assert list(threads.map(close, range(2))) == [admin, admin]
+        assert pg.sql("SELECT count(*) FROM ops.notifications WHERE kind='support_closed'") == b"1"
+        page = author.get(INBOX)
+        assert "Обращение закрыто" in page and "Прочитано" in page and "Непрочитанных: 1" in page
+        assert page.index("Обращение закрыто") < page.index("Поддержка ответила")
+
+        # Подтверждённый гость остаётся в гостевом канале.
+        assert guest.post("/support/tickets", dict(csrf=csrf(guest, "/support"), email="guest@example.test",
+                          subject="Гостевой вопрос", body="Вопрос без кабинета.")) == "/support/pending"
+        (item,) = mail.glob("support-*.txt")
+        link = urlsplit(item.read_text(encoding="utf-8").splitlines()[-1])
+        verify = guest.get(link.path + "?" + link.query)
+        guest_ticket = guest.post(link.path, dict(csrf=form_value(verify, "csrf"), token=form_value(verify, "token")))
+        guest_admin = QUEUE + "/" + guest_ticket.rsplit("/", 1)[1]
+        staff.post(guest_admin + "/claim", dict(csrf=csrf(staff, QUEUE)))
+        proof = csrf(staff, guest_admin)
+        staff.post(guest_admin + "/reply", dict(csrf=proof, body="Ответ гостю."))
+        staff.post(guest_admin + "/close", dict(csrf=proof))
+        assert pg.sql("SELECT count(*) FROM ops.notifications") == b"2"
+
+    pg.stop()
+    pg.start()
+    with site(port, env, base / "restart.log"):
+        page = author.get(INBOX)
+        assert "Прочитано" in page and "Непрочитанных: 1" in page
+        assert f'data-notice="{reply_id}"' in page
+        assert "Уведомлений пока нет." in other.get(INBOX)
+        assert pg.sql("SELECT read_at FROM ops.notifications WHERE kind='support_reply'") == original_read
+
+        # Записи с одинаковым временем проверяют вторую часть ключа курсора.
+        pg.sql(f"""
+            WITH entries AS (
+                INSERT INTO ops.ticket_entries(id,ticket_id,author,staff,body)
+                SELECT gen_random_uuid(),'{number}',account_id,true,'Проверка страницы'
+                FROM people.usernames,generate_series(1,51) WHERE key='agent'
+                RETURNING id,ticket_id
+            )
+            INSERT INTO ops.notifications(id,recipient,ticket_id,entry_id,kind,created_at)
+            SELECT gen_random_uuid(),t.requester,t.id,e.id,'support_reply',now()-interval '1 hour'
+            FROM entries e JOIN ops.tickets t ON t.id=e.ticket_id
+        """)
+        page = author.get(INBOX)
+        first = set(re.findall(r'data-notice="([^"]+)"', page))
+        link = re.search(r'rel="next" href="([^"]+)"', page)
+        assert link and len(first) == 50
+        more = set(re.findall(r'data-notice="([^"]+)"', author.get(INBOX + link[1])))
+        assert len(more) == 3 and not first & more
+
+    pg.sql("ALTER TABLE ops.notifications RENAME COLUMN read_at TO obsolete")
+    result = subprocess.run([worker, "schema"], env=env, capture_output=True, timeout=30)
+    assert result.returncode != 0 and pg.password.encode() not in result.stderr
+    pg.sql("ALTER TABLE ops.notifications RENAME COLUMN obsolete TO read_at")
+    print("PASS support notifications, private feed, atomic rollback, read state, pagination and restart", flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("Pass PostgreSQL bin directory")
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "source" / "target"))
+    if not target.is_absolute():
+        target = ROOT / "source" / target
+    worker = target / "debug" / ("nexus-hub.exe" if WINDOWS else "nexus-hub")
+    with TemporaryDirectory(prefix="nexus-notifications-", dir=os.environ.get("RUNNER_TEMP") if WINDOWS else None) as directory:
+        base = Path(directory)
+        pg = NativePostgres(base, Path(sys.argv[1]).resolve())
+        try:
+            pg.start()
+            exercise(base, pg, worker)
+        finally:
+            pg.stop()

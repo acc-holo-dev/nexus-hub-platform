@@ -92,6 +92,14 @@ pub fn router(app: App, authority: String) -> Router {
             get(accounts::verification_form).post(accounts::verify),
         )
         .route("/cabinet", get(profile::cabinet))
+        .route(
+            "/cabinet/notifications",
+            get(crate::http::notifications::list),
+        )
+        .route(
+            "/cabinet/notifications/read",
+            post(crate::http::notifications::mark_read),
+        )
         .route("/cabinet/profile", post(profile::save))
         .route("/cabinet/sessions/{id}/revoke", post(accounts::revoke))
         .route("/profile/{username}", get(profile::public))
