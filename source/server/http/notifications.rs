@@ -1,4 +1,5 @@
 pub(crate) mod live;
+pub(crate) mod preferences;
 
 use askama::Template;
 use axum::{

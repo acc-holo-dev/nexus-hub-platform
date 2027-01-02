@@ -28,6 +28,7 @@
 | Уведомления поддержки P25 #65 | [HTTP](../source/server/http/notifications.rs), [хранилище](../source/module/people/src/notifications.rs), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
 | Гостевые уведомления P25 #67 | [Гостевой HTTP](../source/server/http/support/guest.rs), [хранилище](../source/module/people/src/notifications.rs), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
 | Автообновление P25 #69 | [SSE](../source/server/http/notifications/live.rs), [браузер](../source/web/scripts/notifications.js), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
+| Настройки каналов P25 #71 | [HTTP](../source/server/http/notifications/preferences.rs), [хранилище](../source/module/people/src/notifications/preferences.rs), [приёмка](../source/tests/native_notifications.py) | [Контракт](../doc/interface.md) |
 | Сообщество | Запланированные области | [Проект релиза](../doc/release-architecture/README.md), [матрица требований](../doc/release-architecture/TRACEABILITY.md) |
 | Найти владельца файла и обратные связи | Для действующего кода используйте поиск в Git | Скачайте [офлайн-карту](../doc/release-architecture/NEXUS-HUB-Release-Map-1.0.html) и откройте её в браузере |
 

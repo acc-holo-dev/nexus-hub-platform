@@ -1,0 +1,40 @@
+{% extends "layouts/base.html" %}
+{% block title %}Настройки каналов · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio notifications">
+  <a href="/cabinet/notifications">← К уведомлениям</a>
+  <h1 class="support-heading">Настройки каналов</h1>
+  <div class="notification-settings">
+    <section class="about studio-panel" aria-labelledby="in-app-channel">
+      <h2 id="in-app-channel">Лента на сайте</h2>
+      <p class="muted">Выберите события поддержки, которые будут появляться в ленте. Настройки действуют на новые уведомления.</p>
+      {% if saved %}
+      <p class="notification-saved" role="status">Настройки сохранены.</p>
+      {% endif %}
+      <form method="post" action="/cabinet/notifications/preferences">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="notification-option">
+          <span>Ответ поддержки</span>
+          <input type="checkbox" name="reply" value="on"{% if value.reply %} checked{% endif %}>
+        </label>
+        <label class="notification-option">
+          <span>Закрытие обращения</span>
+          <input type="checkbox" name="closed" value="on"{% if value.closed %} checked{% endif %}>
+        </label>
+        <button type="submit">Сохранить настройки</button>
+      </form>
+    </section>
+    <section class="about studio-panel" aria-labelledby="other-channels">
+      <h2 id="other-channels">Внешняя доставка</h2>
+      <p class="muted">Подключение внешних каналов пока недоступно.</p>
+      <ul class="notification-channels">
+        <li>Электронная почта</li>
+        <li>Telegram</li>
+        <li>Discord</li>
+        <li>Браузерные push-уведомления</li>
+        <li>Webhook</li>
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}
