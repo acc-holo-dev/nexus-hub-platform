@@ -23,6 +23,7 @@
       {% endif %}
     {% endif %}
   {% else if shell.section != "" %}
+    <a href="/support" {% if shell.section == "support" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4V4zm4 5h8m-8 4h5"/></svg>Поддержка</a>
     <span>Аккаунт</span>
     <a href="/register" {% if shell.section == "register" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21a7 7 0 0 1 14 0m3-15v6m-3-3h6"/></svg>Регистрация</a>
   {% endif %}

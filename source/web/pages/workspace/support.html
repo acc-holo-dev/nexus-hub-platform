@@ -1,0 +1,55 @@
+{% extends "layouts/base.html" %}
+{% block title %}Поддержка · NEXUS HUB{% endblock %}
+{% block content %}
+<div class="catalog studio support">
+  {% if step == "form" %}
+  <h1>Поддержка</h1>
+  <div class="support-layout">
+    <section class="about studio-panel">
+      <h2>Новое обращение</h2>
+      <form method="post" action="/support/tickets">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Электронная почта<input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+        <label>Тема<input name="subject" required minlength="3" maxlength="120"></label>
+        <label>Сообщение<textarea name="body" required maxlength="4000" rows="5"></textarea></label>
+        <button>Получить ссылку подтверждения</button>
+      </form>
+    </section>
+    <section class="about studio-panel">
+      <h2>Уже есть обращение?</h2>
+      <p class="muted">Укажите номер обращения и почту, чтобы получить новую ссылку на переписку.</p>
+      <a href="/support/access">Восстановить доступ →</a>
+    </section>
+  </div>
+  {% else %}
+  <a href="/support">← Поддержка</a>
+  <section class="about studio-panel support-narrow">
+    {% if step == "pending" %}
+    <h1>Проверьте почту</h1>
+    <p>Если для этого адреса доступно подтверждение, придёт ссылка. Она действует {{ minutes }} минут.</p>
+    <p class="muted">В локальном режиме письмо можно открыть в настроенном почтовом ящике NEXUS HUB.</p>
+    {% else if step == "verify" %}
+    <h1>Подтвердите доступ</h1>
+    {% if let Some(token) = proof %}
+    <p>После подтверждения откроется переписка с поддержкой.</p>
+    <form method="post" action="/support/verify">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <button>Подтвердить и открыть обращение</button>
+    </form>
+    {% else %}
+    <p>Откройте полную ссылку из письма или <a href="/support/access">запросите новую</a>.</p>
+    {% endif %}
+    {% else %}
+    <h1>Восстановить доступ</h1>
+    <form method="post" action="/support/access">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>Номер обращения<input name="number" required maxlength="36" autocomplete="off"></label>
+      <label>Электронная почта<input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+      <button>Получить ссылку</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

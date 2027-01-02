@@ -3,6 +3,8 @@ use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+pub mod guest;
+
 #[derive(Clone, Copy)]
 pub enum Side {
     Customer,
@@ -18,6 +20,8 @@ impl Side {
 #[derive(Debug)]
 pub enum Error {
     Missing,
+    InvalidProof,
+    Token(crate::identity::IdentityError),
     Closed,
     Quota,
     Invalid(&'static str),
@@ -86,7 +90,7 @@ pub async fn list(
         to_char(t.created_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS date,
         (extract(epoch FROM t.created_at)*1000000)::bigint AS micros
         FROM ops.tickets t
-        WHERE (NOT $2 AND t.requester=$1 OR $2 AND t.requester<>$1 AND
+        WHERE (NOT $2 AND t.requester=$1 OR $2 AND t.requester IS DISTINCT FROM $1 AND
             (t.assignee=$1 OR t.closed_at IS NULL AND {AVAILABLE}))
           AND ($3::bigint IS NULL OR (t.created_at,t.id)<(TIMESTAMPTZ 'epoch'+$3::bigint*interval '1 microsecond',$4::uuid))
         ORDER BY t.created_at DESC,t.id DESC LIMIT $5"))
@@ -111,7 +115,7 @@ pub async fn thread(
         false AS claimable,to_char(t.created_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS date,
         (extract(epoch FROM t.created_at)*1000000)::bigint AS micros
         FROM ops.tickets t WHERE t.id=$1 AND
-          (NOT $3 AND t.requester=$2 OR $3 AND t.assignee=$2 AND t.requester<>$2)
+          (NOT $3 AND t.requester=$2 OR $3 AND t.assignee=$2 AND t.requester IS DISTINCT FROM $2)
         FOR SHARE OF t",
     )
     .bind(id)
@@ -120,6 +124,15 @@ pub async fn thread(
     .fetch_optional(&mut **tx)
     .await?
     .ok_or(Error::Missing)?;
+    messages(tx, ticket, page).await
+}
+
+async fn messages(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Ticket,
+    page: Pagination,
+) -> Result<Thread, Error> {
+    let id = ticket.id;
     let (at, key, limit) = page.bounds();
     let rows = sqlx::query_as::<_, Message>(
         "SELECT id,staff,body,to_char(created_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS date,
@@ -148,12 +161,7 @@ pub async fn create(
     subject: &str,
     body: &str,
 ) -> Result<Uuid, Error> {
-    let subject = subject.trim();
-    if !(3..=120).contains(&subject.chars().count()) || subject.chars().any(char::is_control) {
-        return Err(Error::Invalid(
-            "Тема должна содержать от 3 до 120 символов в одной строке.",
-        ));
-    }
+    let subject = subject_text(subject)?;
     let body = message_text(body)?;
     // Один лимит на аккаунт независимо от числа его активных сеансов.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text,27059))")
@@ -172,7 +180,7 @@ pub async fn create(
         .bind(subject)
         .execute(&mut **tx)
         .await?;
-    insert_message(tx, id, actor, Side::Customer, &body).await?;
+    insert_message(tx, id, Some(actor), Side::Customer, &body).await?;
     Ok(id)
 }
 
@@ -180,7 +188,7 @@ pub async fn claim(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) ->
     check_side(tx, actor, Side::Staff).await?;
     let row: (Option<Uuid>, bool) = sqlx::query_as(
         "SELECT assignee,closed_at IS NOT NULL FROM ops.tickets
-        WHERE id=$1 AND requester<>$2 FOR UPDATE",
+        WHERE id=$1 AND requester IS DISTINCT FROM $2 FOR UPDATE",
     )
     .bind(id)
     .bind(actor)
@@ -215,7 +223,7 @@ async fn lock_ticket(
     check_side(tx, actor, side).await?;
     sqlx::query_scalar(
         "SELECT closed_at IS NOT NULL FROM ops.tickets WHERE id=$1 AND
-        (NOT $3 AND requester=$2 OR $3 AND assignee=$2 AND requester<>$2) FOR UPDATE",
+        (NOT $3 AND requester=$2 OR $3 AND assignee=$2 AND requester IS DISTINCT FROM $2) FOR UPDATE",
     )
     .bind(id)
     .bind(actor)
@@ -235,7 +243,7 @@ pub async fn reply(
     if lock_ticket(tx, actor, side, id).await? {
         return Err(Error::Closed);
     }
-    insert_message(tx, id, actor, side, &message_text(body)?).await
+    insert_message(tx, id, Some(actor), side, &message_text(body)?).await
 }
 
 pub async fn close(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) -> Result<(), Error> {
@@ -246,6 +254,16 @@ pub async fn close(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) ->
             .await?;
     }
     Ok(())
+}
+
+fn subject_text(subject: &str) -> Result<&str, Error> {
+    let subject = subject.trim();
+    if !(3..=120).contains(&subject.chars().count()) || subject.chars().any(char::is_control) {
+        return Err(Error::Invalid(
+            "Тема должна содержать от 3 до 120 символов в одной строке.",
+        ));
+    }
+    Ok(subject)
 }
 
 fn message_text(raw: &str) -> Result<String, Error> {
@@ -266,7 +284,7 @@ fn message_text(raw: &str) -> Result<String, Error> {
 async fn insert_message(
     tx: &mut Transaction<'_, Postgres>,
     id: Uuid,
-    actor: Uuid,
+    actor: Option<Uuid>,
     side: Side,
     body: &str,
 ) -> Result<(), Error> {

@@ -835,6 +835,45 @@ BEGIN
     PERFORM id,requester,assignee,subject,created_at,closed_at FROM ops.tickets LIMIT 0;
     PERFORM id,ticket_id,author,staff,body,created_at FROM ops.ticket_entries LIMIT 0;
 
+    -- #61. Неподтверждённая гостевая заявка существует вне очереди.
+    IF to_regclass('ops.ticket_guest_access') IS NULL AND to_regclass('ops.ticket_guest_attempts') IS NULL THEN
+        ALTER TABLE ops.tickets ALTER COLUMN requester DROP NOT NULL;
+        ALTER TABLE ops.tickets DROP CONSTRAINT tickets_check;
+        ALTER TABLE ops.tickets ADD CONSTRAINT tickets_distinct_participants
+            CHECK(requester IS NULL OR assignee IS DISTINCT FROM requester);
+        ALTER TABLE ops.ticket_entries ALTER COLUMN author DROP NOT NULL;
+        ALTER TABLE ops.ticket_entries ADD CHECK(NOT staff OR author IS NOT NULL);
+
+        CREATE TABLE ops.ticket_guest_access (
+            id uuid PRIMARY KEY,
+            ticket_id uuid UNIQUE REFERENCES ops.tickets(id),
+            recipient text NOT NULL CHECK(octet_length(recipient) BETWEEN 3 AND 254),
+            pending_subject text,
+            pending_body text,
+            proof bytea UNIQUE CHECK(octet_length(proof)=32),
+            proof_expires timestamptz,
+            session_digest bytea UNIQUE CHECK(octet_length(session_digest)=32),
+            session_expires timestamptz,
+            CHECK(ticket_id IS NULL OR ticket_id=id),
+            CHECK((ticket_id IS NULL)=(pending_subject IS NOT NULL)
+               AND (ticket_id IS NULL)=(pending_body IS NOT NULL)),
+            CHECK((proof IS NULL)=(proof_expires IS NULL)),
+            CHECK(ticket_id IS NOT NULL OR proof IS NOT NULL),
+            CHECK((session_digest IS NULL)=(session_expires IS NULL)),
+            CHECK(ticket_id IS NOT NULL OR session_digest IS NULL)
+        );
+        CREATE INDEX guest_pending_expiry ON ops.ticket_guest_access(proof_expires)
+            WHERE ticket_id IS NULL;
+        CREATE TABLE ops.ticket_guest_attempts (
+            address_digest bytea NOT NULL CHECK(octet_length(address_digest)=32),
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        );
+        CREATE INDEX guest_attempts_recent ON ops.ticket_guest_attempts(created_at);
+    END IF;
+    PERFORM id,ticket_id,recipient,pending_subject,pending_body,proof,proof_expires,
+        session_digest,session_expires FROM ops.ticket_guest_access LIMIT 0;
+    PERFORM address_digest,created_at FROM ops.ticket_guest_attempts LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

@@ -3,12 +3,13 @@
 {% block content %}
 <div class="catalog studio support">
   {% let ticket = thread.ticket %}
-  <a href="{{ root }}">← {% if staff %}Очередь поддержки{% else %}Мои обращения{% endif %}</a>
+  <a href="{% if guest %}/support{% else %}{{ root }}{% endif %}">← {% if staff %}Очередь поддержки{% else if guest %}Поддержка{% else %}Мои обращения{% endif %}</a>
   <div class="row support-heading">
     <div><h1>{% if let Some(subject) = ticket.subject %}{{ subject }}{% endif %}</h1><p class="muted">{{ ticket.date }} UTC</p></div>
     {% include "partials/ticket_status.html" %}
   </div>
   {% if staff %}{% include "partials/admin_nav.html" %}{% endif %}
+  {% if guest %}<p class="muted support-number">Номер для восстановления доступа <code>{{ ticket.id }}</code></p>{% endif %}
   <section class="about studio-panel">
     <div class="row">
       <h2>Переписка</h2>

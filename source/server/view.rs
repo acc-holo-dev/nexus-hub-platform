@@ -198,6 +198,7 @@ pub enum AppError {
     AdminConflict,
     TicketClosed,
     TicketQuota,
+    SupportProof,
     AdminUnknown,
     Quota,
     Archive,
@@ -297,6 +298,10 @@ impl IntoResponse for AppError {
             Self::TicketClosed => (
                 StatusCode::CONFLICT,
                 "Обращение закрыто. Для нового вопроса создайте обращение.",
+            ),
+            Self::SupportProof => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Ссылка поддержки просрочена или уже использована. Вернитесь в раздел поддержки.",
             ),
             Self::TicketQuota => (
                 StatusCode::TOO_MANY_REQUESTS,

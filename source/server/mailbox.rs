@@ -50,6 +50,25 @@ impl Mailbox {
             message.username,
             message.token.encoded()
         );
+        Self::write(path, body).await
+    }
+
+    pub async fn deliver_support(
+        &self,
+        origin: &str,
+        message: &nexus_people::support::guest::Mail,
+    ) -> io::Result<()> {
+        let path = self.0.join(format!("support-{}.txt", Uuid::now_v7()));
+        let body = format!(
+            "Кому: {}\n\nОткройте ссылку поддержки NEXUS HUB в течение {} минут.\n{origin}/support/verify?token={}\n",
+            message.recipient,
+            nexus_people::support::guest::PROOF_MINUTES,
+            message.proof.encoded()
+        );
+        Self::write(path, body).await
+    }
+
+    async fn write(path: PathBuf, body: String) -> io::Result<()> {
         tokio::task::spawn_blocking(move || {
             let mut options = fs::OpenOptions::new();
             options.write(true).create_new(true);
