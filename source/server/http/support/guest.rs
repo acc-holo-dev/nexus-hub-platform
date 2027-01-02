@@ -1,7 +1,7 @@
 use askama::Template;
 use axum::{
     Form, Router,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -17,7 +17,7 @@ use crate::{
     view::{self, AppError, Shell},
 };
 
-use super::{Conversation, Reply};
+use super::{Conversation, attachments};
 
 const GUEST_COOKIE: &str = "nexus_support";
 const ROOT: &str = "/support/tickets";
@@ -30,7 +30,11 @@ pub(super) fn routes() -> Router<App> {
         .route("/support/verify", get(verify_form).post(confirm))
         .route("/support/access", get(access_form).post(recover))
         .route("/support/tickets/{id}", get(thread))
-        .route("/support/tickets/{id}/reply", post(reply))
+        .route(
+            "/support/tickets/{id}/reply",
+            post(reply).layer(DefaultBodyLimit::max(attachments::MAX_REQUEST)),
+        )
+        .route("/support/tickets/{id}/files/{file}", get(download))
 }
 
 #[derive(Template)]
@@ -215,14 +219,31 @@ async fn thread(
 
 async fn reply(
     State(app): State<App>,
-    headers: HeaderMap,
     Path(id): Path<Uuid>,
-    Form(form): Form<Reply>,
+    request: Request,
 ) -> Result<Redirect, AppError> {
-    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
-    check_csrf(&session, &form.csrf)?;
+    let session = cookie(request.headers(), GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    let form = attachments::read(request, &session).await?;
+    if !form.files.is_empty() {
+        let mut tx = app.pool.begin().await?;
+        guest::ensure_reply(&mut tx, id, &session).await?;
+        tx.commit().await?;
+    }
+    let files = attachments::normalize(form.files).await?;
     let mut tx = app.pool.begin().await?;
-    guest::reply(&mut tx, id, &session, &form.body).await?;
+    guest::reply(&mut tx, id, &session, &form.body, files).await?;
     tx.commit().await?;
     Ok(Redirect::to(&format!("{ROOT}/{id}")))
+}
+
+async fn download(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path((ticket, file)): Path<(Uuid, Uuid)>,
+) -> Result<Response, AppError> {
+    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    let mut tx = app.pool.begin().await?;
+    let download = guest::download(&mut tx, ticket, &session, file).await?;
+    tx.commit().await?;
+    Ok(attachments::response(download))
 }

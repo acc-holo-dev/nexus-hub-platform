@@ -349,3 +349,7 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
 .support-narrow { max-width:42rem; }
 .support-number { overflow-wrap:anywhere; }
 .support-number code { display:inline-block; color:var(--ink); }
+
+.support-files { margin:.6rem 0 0; padding:0; list-style:none; display:grid; gap:.3rem; }
+.support-files li { display:flex; flex-wrap:wrap; align-items:baseline; gap:.2rem .65rem; }
+.support-files small { margin:0; }

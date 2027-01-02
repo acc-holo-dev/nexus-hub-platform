@@ -3,6 +3,7 @@ use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+pub mod attachments;
 pub mod guest;
 
 #[derive(Clone, Copy)]
@@ -24,6 +25,7 @@ pub enum Error {
     Token(crate::identity::IdentityError),
     Closed,
     Quota,
+    AttachmentQuota,
     Invalid(&'static str),
     Database(sqlx::Error),
 }
@@ -50,6 +52,8 @@ pub struct Message {
     id: Uuid,
     pub staff: bool,
     pub body: String,
+    #[sqlx(skip)]
+    pub attachments: Vec<attachments::Attachment>,
     pub date: String,
     micros: i64,
 }
@@ -151,6 +155,7 @@ async fn messages(
         let key = (entry.micros, entry.id);
         (entry, key.0, key.1)
     });
+    attachments::collect(tx, &mut messages.items).await?;
     messages.items.reverse();
     Ok(Thread { ticket, messages })
 }
@@ -233,17 +238,51 @@ async fn lock_ticket(
     .ok_or(Error::Missing)
 }
 
+pub async fn ensure_reply(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: Uuid,
+    side: Side,
+    id: Uuid,
+) -> Result<(), Error> {
+    if lock_ticket(tx, actor, side, id).await? {
+        return Err(Error::Closed);
+    }
+    Ok(())
+}
+
 pub async fn reply(
     tx: &mut Transaction<'_, Postgres>,
     actor: Uuid,
     side: Side,
     id: Uuid,
     body: &str,
+    files: Vec<attachments::Upload>,
 ) -> Result<(), Error> {
-    if lock_ticket(tx, actor, side, id).await? {
-        return Err(Error::Closed);
-    }
-    insert_message(tx, id, Some(actor), side, &message_text(body)?).await
+    ensure_reply(tx, actor, side, id).await?;
+    save_reply(tx, id, Some(actor), side, body, files).await
+}
+
+pub async fn download(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: Uuid,
+    side: Side,
+    ticket: Uuid,
+    file: Uuid,
+) -> Result<attachments::Download, Error> {
+    lock_ticket(tx, actor, side, ticket).await?;
+    attachments::load(tx, ticket, file).await
+}
+
+async fn save_reply(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    actor: Option<Uuid>,
+    side: Side,
+    body: &str,
+    files: Vec<attachments::Upload>,
+) -> Result<(), Error> {
+    let entry = insert_message(tx, ticket, actor, side, &message_text(body)?).await?;
+    attachments::insert(tx, ticket, entry, files).await
 }
 
 pub async fn close(tx: &mut Transaction<'_, Postgres>, actor: Uuid, id: Uuid) -> Result<(), Error> {
@@ -287,16 +326,17 @@ async fn insert_message(
     actor: Option<Uuid>,
     side: Side,
     body: &str,
-) -> Result<(), Error> {
+) -> Result<Uuid, Error> {
+    let entry = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO ops.ticket_entries(id,ticket_id,author,staff,body) VALUES($1,$2,$3,$4,$5)",
     )
-    .bind(Uuid::now_v7())
+    .bind(entry)
     .bind(id)
     .bind(actor)
     .bind(side.staff())
     .bind(body)
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    Ok(entry)
 }
