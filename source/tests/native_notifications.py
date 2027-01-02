@@ -242,15 +242,15 @@ def verify_preferences(pg, port, author, staff, other, guest, guest_feed, old_no
         staff.post(admin + "/close", dict(csrf=staff_proof))
         kinds = pg.sql(f"SELECT kind FROM ops.notifications WHERE ticket_id='{number}' ORDER BY kind")
         assert "Ответ службы поддержки." in client.get(ticket)
-        return kinds
+        return kinds.splitlines()
 
-    assert support_case(author, "Оба события отключены") == b""
-    assert support_case(other, "Другой аккаунт") == b"support_closed\nsupport_reply"
+    assert support_case(author, "Оба события отключены") == []
+    assert support_case(other, "Другой аккаунт") == [b"support_closed", b"support_reply"]
     assert author.post(PREFERENCES, dict(proof, closed="on")) == saved
     assert preference_state(author.get(PREFERENCES)) == (False, True)
-    assert support_case(author, "Только закрытие") == b"support_closed"
+    assert support_case(author, "Только закрытие") == [b"support_closed"]
     assert author.post(PREFERENCES, dict(proof, reply="on")) == saved
-    assert support_case(author, "Только ответ") == b"support_reply"
+    assert support_case(author, "Только ответ") == [b"support_reply"]
     assert f'data-notice="{old_notice}"' in author.get(INBOX)
     print("PASS channel defaults, private preferences, CSRF, repeat save and selective support notifications", flush=True)
 
