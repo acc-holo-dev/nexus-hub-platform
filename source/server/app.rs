@@ -23,6 +23,7 @@ pub struct App {
     pub people: Identity,
     pub pool: PgPool,
     pub mailbox: Mailbox,
+    pub notification_email: bool,
     pub resources: Resources,
     pub storage: Storage,
     pub origin: String,

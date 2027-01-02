@@ -117,3 +117,9 @@ NEXUS_MOCK_PAYOUT принимает paid (по умолчанию), declined, t
 
     ./startup.sh finance-demo "$(pg_config --bindir)"
     startup.cmd finance-demo "C:\Program Files\PostgreSQL\17\bin"
+
+## SMTP для уведомлений P25
+
+По умолчанию `NEXUS_NOTIFICATION_SMTP=off`. Для доставки через свой SMTP-сервер задайте `NEXUS_NOTIFICATION_SMTP=starttls`, `NEXUS_SMTP_HOST`, `NEXUS_SMTP_FROM` и при необходимости `NEXUS_SMTP_PORT` (по умолчанию 587). Если сервер требует аутентификацию, задайте вместе `NEXUS_SMTP_USERNAME` и `NEXUS_SMTP_PASSWORD` через окружение запуска. Используется обязательный STARTTLS с проверкой сертификата. Адрес отправителя должен быть разрешён у провайдера.
+
+Режим `NEXUS_NOTIFICATION_SMTP=test` разрешён только с `NEXUS_ENV=test`, числовым loopback-адресом SMTP и без учётных данных. Приёмка использует локальный SMTP-приёмник, реальные письма не отправляются. Локальные сообщения подтверждения регистрации и гостевого доступа по-прежнему записываются в `NEXUS_MAILBOX_DIR`.

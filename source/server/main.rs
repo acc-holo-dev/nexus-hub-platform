@@ -49,7 +49,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 "NEXUS HUB\nUsage: nexus-hub [serve | schema | moderator grant/revoke LOGIN | admin-owner grant/revoke LOGIN | storage audit [--strict] | storage isolate UUID DIR | --help]\n\
                  NEXUS_DATABASE_URL: local PostgreSQL connection URL\n\
                  NEXUS_LISTEN: loopback IP and port (default: 127.0.0.1:8080)\n\
-                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)\nNEXUS_PAYMENTS: off (default) or mock with NEXUS_ENV=test"
+                 NEXUS_MAILBOX_DIR: local development inbox (required for serve)\nNEXUS_STORAGE_DIR: optional private resource directory\nNEXUS_ANTIVIRUS_POLICY: local-structural (default) or required (set NEXUS_CLAMD_ADDR to loopback IP:port)\nNEXUS_PAYMENTS: off (default) or mock with NEXUS_ENV=test\nNEXUS_NOTIFICATION_SMTP: off (default), starttls or test; see doc/local-run.md"
             );
             return Ok(());
         }
@@ -139,6 +139,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         }
         None => mailbox.join("objects"),
     };
+    let sender = jobs::notification_email::Sender::from_env()?;
     let mailbox = mailbox::Mailbox::open(mailbox)?;
     let storage = storage::Storage::open(storage_path)?;
     let pool = db::open().await?;
@@ -190,6 +191,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
         stop.clone(),
     ));
     let worker = tokio::spawn(jobs::scan::work(resources.clone(), storage.clone(), stop));
+    let notification_email = sender.is_some();
+    let (stop_email, email_shutdown) = tokio::sync::watch::channel(false);
+    let mail_worker = sender.map(|sender| {
+        tokio::spawn(jobs::notification_email::work(
+            pool.clone(),
+            sender,
+            email_shutdown,
+        ))
+    });
     let (stop_streams, stream_shutdown) = tokio::sync::watch::channel(false);
     println!("NEXUS HUB listening on {origin}");
     let result = axum::serve(
@@ -200,6 +210,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
                 people,
                 pool: pool.clone(),
                 mailbox,
+                notification_email,
                 resources,
                 storage: storage.clone(),
                 origin,
@@ -211,6 +222,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .with_graceful_shutdown(async move {
         shutdown().await;
         let _ = stop_streams.send(true);
+        let _ = stop_email.send(true);
     })
     .await;
     let _ = stop_scan.send(true);
@@ -220,7 +232,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let worker_result = worker.await;
     let catalog_result = catalog.await;
     let transfer_result = storage.drain_transfers().await;
+    let mail_result = match mail_worker {
+        Some(task) => task.await,
+        None => Ok(()),
+    };
     pool.close().await;
+    mail_result?;
     catalog_result?;
     worker_result?;
     transfer_result?;

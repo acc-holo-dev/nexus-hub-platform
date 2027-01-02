@@ -227,9 +227,9 @@ def verify_preferences(pg, port, author, staff, other, guest, guest_feed, old_no
     assert saved == PREFERENCES + "?saved=1"
     assert preference_state(author.get(saved)) == (False, False)
     assert "Настройки сохранены." in author.get(saved)
-    first = pg.sql("SELECT updated_at FROM ops.notification_preferences ORDER BY category")
+    first = pg.sql("SELECT updated_at FROM ops.notification_preferences ORDER BY category,channel")
     assert author.post(PREFERENCES, proof) == saved
-    assert pg.sql("SELECT updated_at FROM ops.notification_preferences ORDER BY category") == first
+    assert pg.sql("SELECT updated_at FROM ops.notification_preferences ORDER BY category,channel") == first
     assert preference_state(other.get(PREFERENCES)) == (True, True)
 
     def support_case(client, subject):

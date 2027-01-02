@@ -20,6 +20,7 @@ struct Settings {
     csrf: String,
     value: Preferences,
     saved: bool,
+    email_available: bool,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +46,7 @@ pub(crate) async fn page(
             csrf: token.csrf(),
             value,
             saved: query.saved == Some(1),
+            email_available: app.notification_email,
         },
     ))
 }
@@ -61,6 +63,8 @@ pub(crate) struct SettingsForm {
     csrf: String,
     reply: Option<Checked>,
     closed: Option<Checked>,
+    email_reply: Option<Checked>,
+    email_closed: Option<Checked>,
 }
 
 pub(crate) async fn save(
@@ -71,15 +75,21 @@ pub(crate) async fn save(
     let user = crate::http::authorize(&app, &headers, &form.csrf).await?;
     let mut tx = app.pool.begin().await?;
     user.lock(&mut tx).await?;
-    preferences::set(
-        &mut tx,
-        user.account_id(),
-        Preferences {
-            reply: form.reply.is_some(),
-            closed: form.closed.is_some(),
-        },
-    )
-    .await?;
+    let value = Preferences {
+        reply: form.reply.is_some(),
+        closed: form.closed.is_some(),
+        email_reply: form.email_reply.is_some(),
+        email_closed: form.email_closed.is_some(),
+    };
+    if !app.notification_email && (value.email_reply || value.email_closed) {
+        let previous = preferences::get(&mut tx, user.account_id()).await?;
+        if (value.email_reply && !previous.email_reply)
+            || (value.email_closed && !previous.email_closed)
+        {
+            return Err(AppError::Invalid("Доставка писем сейчас недоступна."));
+        }
+    }
+    preferences::set(&mut tx, user.account_id(), value).await?;
     tx.commit().await?;
     Ok(Redirect::to("/cabinet/notifications/preferences?saved=1"))
 }

@@ -23,6 +23,7 @@ percent-encoding = "2"
 nexus-foundation = { path = "module/foundation" }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 httpdate = "1"
+lettre = { version = "0.11.27", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
 askama = { version = "0.14", default-features = false, features = ["config", "derive", "std"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "multipart", "query", "tokio"] }
 nexus-people = { path = "module/people" }
