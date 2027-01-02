@@ -268,7 +268,7 @@ async fn notification_events(
     Path(ticket): Path<Uuid>,
 ) -> Result<Response, AppError> {
     let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
-    live::respond(app.pool, live::Subscriber::Guest { ticket, session }).await
+    live::respond(app, live::Subscriber::Guest { ticket, session }).await
 }
 
 async fn notification_feed(

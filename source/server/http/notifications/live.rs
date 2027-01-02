@@ -8,7 +8,7 @@ use axum::{
         sse::{Event, KeepAlive},
     },
 };
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 use nexus_people::{
     identity::{Principal, Token},
     notifications,
@@ -86,21 +86,25 @@ pub async fn account_events(
     headers: HeaderMap,
 ) -> Result<Response, AppError> {
     let (_, user) = account(&app, &headers).await?;
-    respond(app.pool, Subscriber::Account(user)).await
+    respond(app, Subscriber::Account(user)).await
 }
 
-pub(crate) async fn respond(pool: PgPool, subscriber: Subscriber) -> Result<Response, AppError> {
+pub(crate) async fn respond(app: App, subscriber: Subscriber) -> Result<Response, AppError> {
     let permit = STREAMS.try_acquire().map_err(|_| AppError::Busy)?;
-    let version = subscriber.revision(&pool).await?;
+    let version = subscriber.revision(&app.pool).await?;
     let connection = Connection {
-        pool,
+        pool: app.pool,
         subscriber,
         version,
         start: true,
         ended: false,
         _permit: permit,
     };
-    let mut response = Sse::new(stream::unfold(connection, next_event))
+    let mut shutdown = app.stream_shutdown;
+    let events = stream::unfold(connection, next_event).take_until(async move {
+        let _ = shutdown.wait_for(|requested| *requested).await;
+    });
+    let mut response = Sse::new(events)
         .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
         .into_response();
     response

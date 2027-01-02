@@ -1,6 +1,7 @@
 """Приёмка уведомлений P25 через HTTP и нативную PostgreSQL."""
 import os
 import re
+import signal
 import subprocess
 import sys
 import uuid
@@ -61,7 +62,7 @@ def exercise(base, pg, worker):
                NEXUS_STORAGE_DIR=str(base / "objects"), NEXUS_PAYMENTS="off",
                NEXUS_ANTIVIRUS_POLICY="local-structural")
     author, staff, other, guest = (Client(port) for _ in range(4))
-    with site(port, env, base / "app.log"):
+    with site(port, env, base / "app.log") as process:
         for account, name in ((author, "author"), (staff, "agent"), (other, "other")):
             register(account, name, mail)
             login(account, name)
@@ -140,6 +141,14 @@ def exercise(base, pg, worker):
         pg.sql(f"UPDATE ops.notifications SET read_at=NULL WHERE id='{closed_id}'")
 
         guest_feed, recovered, guest_reply = verify_guest(pg, port, mail, guest, staff, other, reply_id)
+        if not WINDOWS:
+            with events(author, ACCOUNT_EVENTS) as updates, events(recovered, guest_feed + "/events") as guest_updates:
+                event(updates, "ready")
+                event(guest_updates, "ready")
+                os.killpg(process.pid, signal.SIGTERM)
+                assert updates.readline() == guest_updates.readline() == b""
+                assert process.wait(timeout=8) == 0
+
 
     pg.stop()
     pg.start()

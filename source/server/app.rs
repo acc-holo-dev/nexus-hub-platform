@@ -26,6 +26,7 @@ pub struct App {
     pub resources: Resources,
     pub storage: Storage,
     pub origin: String,
+    pub stream_shutdown: tokio::sync::watch::Receiver<bool>,
 }
 
 pub fn router(app: App, authority: String) -> Router {
