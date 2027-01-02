@@ -908,6 +908,14 @@ BEGIN
     END IF;
     PERFORM id,recipient,ticket_id,entry_id,kind,created_at,read_at FROM ops.notifications LIMIT 0;
 
+    -- #67. Получатель гостевого события определяется подтверждённым обращением.
+    IF EXISTS (SELECT FROM pg_attribute WHERE attrelid='ops.notifications'::regclass
+        AND attname='recipient' AND attnotnull AND NOT attisdropped) THEN
+        ALTER TABLE ops.notifications ALTER COLUMN recipient DROP NOT NULL;
+    END IF;
+    CREATE INDEX IF NOT EXISTS notifications_guest_ticket_time
+        ON ops.notifications(ticket_id,created_at DESC,id DESC) WHERE recipient IS NULL;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;

@@ -31,6 +31,14 @@ pub(super) fn routes() -> Router<App> {
         .route("/support/access", get(access_form).post(recover))
         .route("/support/tickets/{id}", get(thread))
         .route(
+            "/support/tickets/{id}/notifications",
+            get(notification_feed),
+        )
+        .route(
+            "/support/tickets/{id}/notifications/read",
+            post(mark_notification),
+        )
+        .route(
             "/support/tickets/{id}/reply",
             post(reply).layer(DefaultBodyLimit::max(attachments::MAX_REQUEST)),
         )
@@ -246,4 +254,39 @@ async fn download(
     let download = guest::download(&mut tx, ticket, &session, file).await?;
     tx.commit().await?;
     Ok(attachments::response(download))
+}
+
+async fn notification_feed(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(ticket): Path<Uuid>,
+    Query(page): Query<Pagination>,
+) -> Result<Response, AppError> {
+    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    let mut tx = app.pool.begin().await?;
+    let feed = nexus_people::notifications::for_guest(&mut tx, ticket, &session, page).await?;
+    tx.commit().await?;
+    let shell = shell(&app, &headers, "support").await?;
+    Ok(crate::http::notifications::render(
+        shell,
+        feed,
+        session.csrf(),
+        Some(ticket),
+    ))
+}
+
+async fn mark_notification(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(ticket): Path<Uuid>,
+    Form(form): Form<crate::http::notifications::MarkRead>,
+) -> Result<Redirect, AppError> {
+    let session = cookie(&headers, GUEST_COOKIE).ok_or(AppError::NotFound)?;
+    check_csrf(&session, &form.csrf)?;
+    let mut tx = app.pool.begin().await?;
+    if !nexus_people::notifications::mark_guest_read(&mut tx, ticket, &session, form.id).await? {
+        return Err(AppError::NotFound);
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("{ROOT}/{ticket}/notifications")))
 }

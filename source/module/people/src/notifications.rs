@@ -2,6 +2,11 @@ use nexus_foundation::{Page, Pagination};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::{
+    identity::Token,
+    support::{self, guest},
+};
+
 pub(crate) enum SupportEvent {
     Reply(Uuid),
     Closed,
@@ -16,10 +21,11 @@ pub(crate) async fn record(
         SupportEvent::Reply(entry) => ("support_reply", Some(entry)),
         SupportEvent::Closed => ("support_closed", None),
     };
-    // У гостевого обращения нет получателя в кабинете.
+    // Для гостя получатель определяется только подтверждённым обращением.
     sqlx::query(
         "INSERT INTO ops.notifications(id,recipient,ticket_id,entry_id,kind)
-        SELECT $1,requester,id,$3,$4 FROM ops.tickets WHERE id=$2 AND requester IS NOT NULL",
+        SELECT $1,t.requester,t.id,$3,$4 FROM ops.tickets t WHERE t.id=$2 AND
+            (t.requester IS NOT NULL OR EXISTS (SELECT FROM ops.ticket_guest_access g WHERE g.ticket_id=t.id))",
     )
     .bind(Uuid::now_v7())
     .bind(ticket)
@@ -41,46 +47,81 @@ pub struct Notice {
     micros: i64,
 }
 
-pub async fn list(
+pub struct Feed {
+    pub page: Page<Notice>,
+    pub unread: i64,
+}
+
+#[derive(Clone, Copy)]
+enum Audience {
+    Account(Uuid),
+    GuestTicket(Uuid),
+}
+
+impl Audience {
+    fn filter(self) -> (&'static str, Uuid) {
+        match self {
+            Self::Account(recipient) => ("n.recipient=$1", recipient),
+            Self::GuestTicket(ticket) => ("n.ticket_id=$1 AND n.recipient IS NULL", ticket),
+        }
+    }
+}
+
+pub async fn for_account(
     tx: &mut Transaction<'_, Postgres>,
     recipient: Uuid,
     page: Pagination,
-) -> Result<Page<Notice>, sqlx::Error> {
+) -> Result<Feed, sqlx::Error> {
+    list(tx, Audience::Account(recipient), page).await
+}
+
+pub async fn for_guest(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    session: &Token,
+    page: Pagination,
+) -> Result<Feed, support::Error> {
+    guest::authorize(tx, ticket, session).await?;
+    Ok(list(tx, Audience::GuestTicket(ticket), page).await?)
+}
+
+async fn list(
+    tx: &mut Transaction<'_, Postgres>,
+    audience: Audience,
+    page: Pagination,
+) -> Result<Feed, sqlx::Error> {
+    let (filter, scope) = audience.filter();
     let (at, id, limit) = page.bounds();
-    let rows = sqlx::query_as::<_, Notice>(
+    let rows = sqlx::query_as::<_, Notice>(&format!(
         "SELECT n.id,n.ticket_id,t.subject,
         n.kind='support_reply' AS reply,n.read_at IS NULL AS unread,
         to_char(n.created_at AT TIME ZONE 'UTC','DD.MM.YYYY HH24:MI') AS date,
         (extract(epoch FROM n.created_at)*1000000)::bigint AS micros
-        FROM ops.notifications n JOIN ops.tickets t ON t.id=n.ticket_id AND t.requester=n.recipient
-        WHERE n.recipient=$1 AND ($2::bigint IS NULL OR (n.created_at,n.id)<
+        FROM ops.notifications n JOIN ops.tickets t ON t.id=n.ticket_id
+          AND t.requester IS NOT DISTINCT FROM n.recipient
+        WHERE {filter} AND ($2::bigint IS NULL OR (n.created_at,n.id)<
           (TIMESTAMPTZ 'epoch'+$2::bigint*interval '1 microsecond',$3::uuid))
-        ORDER BY n.created_at DESC,n.id DESC LIMIT $4",
-    )
-    .bind(recipient)
+        ORDER BY n.created_at DESC,n.id DESC LIMIT $4"
+    ))
+    .bind(scope)
     .bind(at)
     .bind(id)
     .bind(limit)
     .fetch_all(&mut **tx)
     .await?;
-    Ok(Page::from_rows(rows, |entry| {
+    let unread = sqlx::query_scalar(&format!(
+        "SELECT count(*) FROM ops.notifications n
+        JOIN ops.tickets t ON t.id=n.ticket_id AND t.requester IS NOT DISTINCT FROM n.recipient
+        WHERE {filter} AND n.read_at IS NULL"
+    ))
+    .bind(scope)
+    .fetch_one(&mut **tx)
+    .await?;
+    let page = Page::from_rows(rows, |entry| {
         let (at, id) = (entry.micros, entry.id);
         (entry, at, id)
-    }))
-}
-
-pub async fn unread(
-    tx: &mut Transaction<'_, Postgres>,
-    recipient: Uuid,
-) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT count(*) FROM ops.notifications n
-        JOIN ops.tickets t ON t.id=n.ticket_id AND t.requester=n.recipient
-        WHERE n.recipient=$1 AND n.read_at IS NULL",
-    )
-    .bind(recipient)
-    .fetch_one(&mut **tx)
-    .await
+    });
+    Ok(Feed { page, unread })
 }
 
 pub async fn mark_read(
@@ -88,7 +129,34 @@ pub async fn mark_read(
     recipient: Uuid,
     id: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    Ok(sqlx::query("UPDATE ops.notifications n SET read_at=coalesce(n.read_at,clock_timestamp())
-        FROM ops.tickets t WHERE n.id=$2 AND n.recipient=$1 AND t.id=n.ticket_id AND t.requester=n.recipient")
-        .bind(recipient).bind(id).execute(&mut **tx).await?.rows_affected()==1)
+    mark(tx, Audience::Account(recipient), id).await
+}
+
+pub async fn mark_guest_read(
+    tx: &mut Transaction<'_, Postgres>,
+    ticket: Uuid,
+    session: &Token,
+    id: Uuid,
+) -> Result<bool, support::Error> {
+    guest::authorize(tx, ticket, session).await?;
+    Ok(mark(tx, Audience::GuestTicket(ticket), id).await?)
+}
+
+async fn mark(
+    tx: &mut Transaction<'_, Postgres>,
+    audience: Audience,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let (filter, scope) = audience.filter();
+    Ok(sqlx::query(&format!(
+        "UPDATE ops.notifications n SET read_at=coalesce(n.read_at,clock_timestamp())
+        FROM ops.tickets t WHERE n.id=$2 AND {filter}
+          AND t.id=n.ticket_id AND t.requester IS NOT DISTINCT FROM n.recipient"
+    ))
+    .bind(scope)
+    .bind(id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1)
 }

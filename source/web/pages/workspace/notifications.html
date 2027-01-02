@@ -2,20 +2,25 @@
 {% block title %}Уведомления · NEXUS HUB{% endblock %}
 {% block content %}
 <div class="catalog studio notifications">
+  {% if let Some(id) = guest_ticket %}
+  <a href="{{ ticket_root }}/{{ id }}">← Вернуться к обращению</a>
+  <h1 class="support-heading">Уведомления по обращению</h1>
+  {% else %}
   <h1>Уведомления</h1>
+  {% endif %}
   <section class="about studio-panel" aria-label="Лента уведомлений">
     <div class="row"><span class="muted">Непрочитанных: {{ unread }}</span></div>
     {% for item in page.items %}
     <article class="notice-row" data-notice="{{ item.id }}">
       <div>
         <p class="notice-kind">{% if item.reply %}Поддержка ответила{% else %}Обращение закрыто{% endif %}</p>
-        <a class="studio-title" href="/cabinet/tickets/{{ item.ticket_id }}">{{ item.subject }}</a>
+        <a class="studio-title" href="{{ ticket_root }}/{{ item.ticket_id }}">{{ item.subject }}</a>
         <small>{{ item.date }} UTC</small>
       </div>
       <div class="notice-actions">
         {% if item.unread %}
         <span class="status-chip" data-state="published">Новое</span>
-        <form method="post" action="/cabinet/notifications/read">
+        <form method="post" action="{{ read_path }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="id" value="{{ item.id }}">
           <button class="admin-secondary">Отметить прочитанным</button>

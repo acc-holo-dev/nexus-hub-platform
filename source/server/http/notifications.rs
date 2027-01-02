@@ -6,7 +6,7 @@ use axum::{
     response::{Redirect, Response},
 };
 use nexus_foundation::{Page, Pagination};
-use nexus_people::notifications::{self, Notice};
+use nexus_people::notifications::{self, Feed, Notice};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -24,6 +24,9 @@ struct Inbox {
     page: Page<Notice>,
     unread: i64,
     csrf: String,
+    guest_ticket: Option<Uuid>,
+    ticket_root: &'static str,
+    read_path: String,
 }
 
 pub async fn list(
@@ -35,26 +38,44 @@ pub async fn list(
     let account = user.account_id();
     let mut tx = app.pool.begin().await?;
     user.lock(&mut tx).await?;
-    let page = notifications::list(&mut tx, account, page).await?;
-    let unread = notifications::unread(&mut tx, account).await?;
+    let feed = notifications::for_account(&mut tx, account, page).await?;
     tx.commit().await?;
     let shell = super::member_shell(&app, &user, "notifications").await?;
-    Ok(view::render(
+    Ok(render(shell, feed, token.csrf(), None))
+}
+
+pub(crate) fn render(
+    shell: Shell,
+    feed: Feed,
+    csrf: String,
+    guest_ticket: Option<Uuid>,
+) -> Response {
+    let (ticket_root, read_path) = match guest_ticket {
+        Some(id) => (
+            "/support/tickets",
+            format!("/support/tickets/{id}/notifications/read"),
+        ),
+        None => ("/cabinet/tickets", format!("{URL}/read")),
+    };
+    view::render(
         StatusCode::OK,
         Inbox {
             shell,
-            page,
-            unread,
-            csrf: token.csrf(),
+            page: feed.page,
+            unread: feed.unread,
+            csrf,
+            guest_ticket,
+            ticket_root,
+            read_path,
         },
-    ))
+    )
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkRead {
-    csrf: String,
-    id: Uuid,
+    pub(crate) csrf: String,
+    pub(crate) id: Uuid,
 }
 
 pub async fn mark_read(

@@ -80,19 +80,7 @@ def exercise(base, pg, worker):
         assert "Обращение закрыто" in page and "Прочитано" in page and "Непрочитанных: 1" in page
         assert page.index("Обращение закрыто") < page.index("Поддержка ответила")
 
-        # Подтверждённый гость остаётся в гостевом канале.
-        assert guest.post("/support/tickets", dict(csrf=csrf(guest, "/support"), email="guest@example.test",
-                          subject="Гостевой вопрос", body="Вопрос без кабинета.")) == "/support/pending"
-        (item,) = mail.glob("support-*.txt")
-        link = urlsplit(item.read_text(encoding="utf-8").splitlines()[-1])
-        verify = guest.get(link.path + "?" + link.query)
-        guest_ticket = guest.post(link.path, dict(csrf=form_value(verify, "csrf"), token=form_value(verify, "token")))
-        guest_admin = QUEUE + "/" + guest_ticket.rsplit("/", 1)[1]
-        staff.post(guest_admin + "/claim", dict(csrf=csrf(staff, QUEUE)))
-        proof = csrf(staff, guest_admin)
-        staff.post(guest_admin + "/reply", dict(csrf=proof, body="Ответ гостю."))
-        staff.post(guest_admin + "/close", dict(csrf=proof))
-        assert pg.sql("SELECT count(*) FROM ops.notifications") == b"2"
+        guest_feed, recovered, guest_reply = verify_guest(pg, port, mail, guest, staff, other, reply_id)
 
     pg.stop()
     pg.start()
@@ -101,7 +89,11 @@ def exercise(base, pg, worker):
         assert "Прочитано" in page and "Непрочитанных: 1" in page
         assert f'data-notice="{reply_id}"' in page
         assert "Уведомлений пока нет." in other.get(INBOX)
-        assert pg.sql("SELECT read_at FROM ops.notifications WHERE kind='support_reply'") == original_read
+        assert pg.sql("SELECT read_at FROM ops.notifications WHERE kind='support_reply' AND recipient IS NOT NULL") == original_read
+        guest_page = recovered.get(guest_feed)
+        assert f'data-notice="{guest_reply}"' in guest_page and "Прочитано" in guest_page
+        assert "Непрочитанных: 1" in guest_page
+        guest.get(guest_feed, 404)
 
         # Записи с одинаковым временем проверяют вторую часть ключа курсора.
         pg.sql(f"""
@@ -126,7 +118,81 @@ def exercise(base, pg, worker):
     result = subprocess.run([worker, "schema"], env=env, capture_output=True, timeout=30)
     assert result.returncode != 0 and pg.password.encode() not in result.stderr
     pg.sql("ALTER TABLE ops.notifications RENAME COLUMN obsolete TO read_at")
-    print("PASS support notifications, private feed, atomic rollback, read state, pagination and restart", flush=True)
+    print("PASS account and guest notifications, private feeds, atomic rollback, session rotation, read state and restart", flush=True)
+
+
+def verify_guest(pg, port, mail, guest, staff, other, account_notice):
+    def follow_latest(client, previous):
+        (item,) = set(mail.glob("support-*.txt")) - previous
+        link = urlsplit(item.read_text(encoding="utf-8").splitlines()[-1])
+        verify = client.get(link.path + "?" + link.query)
+        return client.post(link.path, dict(csrf=form_value(verify, "csrf"), token=form_value(verify, "token")))
+
+    def create(client, email, subject):
+        previous = set(mail.glob("support-*.txt"))
+        assert client.post("/support/tickets", dict(csrf=csrf(client, "/support"), email=email,
+                           subject=subject, body="Вопрос без кабинета.")) == "/support/pending"
+        return follow_latest(client, previous)
+
+    guest_ticket = create(guest, "guest@example.test", "Гостевой вопрос")
+    number = guest_ticket.rsplit("/", 1)[1]
+    guest_feed = guest_ticket + "/notifications"
+    guest_read = guest_feed + "/read"
+    assert guest_feed in guest.get(guest_ticket)
+    assert "Уведомлений пока нет." in guest.get(guest_feed)
+    other.get(guest_feed, 404)
+    guest.get(INBOX, 303)
+    guest.post(guest_ticket + "/reply", dict(csrf=csrf(guest, guest_ticket), body="Уточнение гостя."))
+    assert pg.sql("SELECT count(*) FROM ops.notifications WHERE recipient IS NULL") == b"0"
+
+    admin = QUEUE + "/" + number
+    staff.post(admin + "/claim", dict(csrf=csrf(staff, QUEUE)))
+    proof = csrf(staff, admin)
+    staff.post(admin + "/reply", dict(csrf=proof, body="Закрытый текст ответа гостю."))
+    guest_reply = pg.sql(f"SELECT id FROM ops.notifications WHERE ticket_id='{number}' AND kind='support_reply'").decode()
+    page = guest.get(guest_feed)
+    assert "Поддержка ответила" in page and "Непрочитанных: 1" in page
+    assert "Закрытый текст ответа гостю." not in page
+    assert f'href="{guest_ticket}"' in page and f'data-notice="{guest_reply}"' in page
+    assert "Уведомлений пока нет." in other.get(INBOX)
+    assert "Уведомлений пока нет." in staff.get(INBOX)
+
+    payload = dict(csrf=csrf(guest, guest_feed), id=guest_reply)
+    other.post(guest_read, payload, 404)
+    guest.post(guest_read, dict(payload, csrf="invalid"), 403)
+    guest.post(guest_read, dict(payload, id=account_notice), 404)
+    duplicate = Client(port)
+    second_ticket = create(duplicate, "second@example.test", "Другое гостевое обращение")
+    other_feed = second_ticket + "/notifications"
+    duplicate.get(guest_feed, 404)
+    guest.get(other_feed, 404)
+    duplicate.get(second_ticket + "/notifications")
+    duplicate.post(guest_read, dict(csrf=csrf(duplicate, second_ticket), id=guest_reply), 404)
+    assert guest.post(guest_read, payload) == guest_feed
+    first_read = pg.sql(f"SELECT read_at FROM ops.notifications WHERE id='{guest_reply}'")
+    assert first_read and guest.post(guest_read, payload) == guest_feed
+    assert pg.sql(f"SELECT read_at FROM ops.notifications WHERE id='{guest_reply}'") == first_read
+
+    staff.post(admin + "/close", dict(csrf=proof))
+    staff.post(admin + "/close", dict(csrf=proof))
+    assert pg.sql("SELECT count(*) FROM ops.notifications WHERE recipient IS NULL") == b"2"
+    assert pg.sql("SELECT count(*) FROM ops.notifications WHERE recipient IS NOT NULL") == b"2"
+    page = guest.get(guest_feed)
+    assert "Обращение закрыто" in page and "Прочитано" in page and "Непрочитанных: 1" in page
+
+    recovered = Client(port)
+    previous = set(mail.glob("support-*.txt"))
+    assert recovered.post("/support/access", dict(csrf=csrf(recovered, "/support/access"), number=number,
+                          email="guest@example.test")) == "/support/pending"
+    assert follow_latest(recovered, previous) == guest_ticket
+    guest.get(guest_feed, 404)
+    guest.post(guest_read, payload, 404)
+    assert "Прочитано" in recovered.get(guest_feed)
+    assert first_read == pg.sql(f"SELECT read_at FROM ops.notifications WHERE id='{guest_reply}'")
+    pg.sql(f"UPDATE ops.ticket_guest_access SET session_expires=now()-interval '1 second' WHERE ticket_id='{number}'")
+    recovered.get(guest_feed, 404)
+    pg.sql(f"UPDATE ops.ticket_guest_access SET session_expires=now()+interval '1 hour' WHERE ticket_id='{number}'")
+    return guest_feed, recovered, guest_reply
 
 
 if __name__ == "__main__":
