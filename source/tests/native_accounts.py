@@ -270,6 +270,8 @@ def stop_process(process):
 
 @contextmanager
 def site(port, environment, logfile):
+    authority = urlsplit(environment.get("NEXUS_PUBLIC_ORIGIN", "")).netloc
+    headers = {"Host": authority} if authority else {}
     command = ["cmd.exe", "/d", "/c", "startup.cmd", "serve"] if WINDOWS else ["./startup.sh", "serve"]
     with logfile.open("wb") as stream:
         process = subprocess.Popen(
@@ -281,7 +283,7 @@ def site(port, environment, logfile):
                 if process.poll() is not None:
                     raise RuntimeError(logfile.read_text(encoding="utf-8", errors="replace"))
                 try:
-                    Client(port).get("/health/ready")
+                    Client(port).request("GET", "/health/ready", 200, headers=headers)
                     break
                 except OSError:
                     time.sleep(0.2)

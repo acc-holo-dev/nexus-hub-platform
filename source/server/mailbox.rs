@@ -1,3 +1,5 @@
+pub mod smtp;
+
 use std::{
     fs,
     io::{self, Write},
@@ -9,7 +11,12 @@ use nexus_people::identity::PendingConfirmation;
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct Mailbox(Arc<PathBuf>);
+pub enum Mailbox {
+    Local(Arc<PathBuf>),
+    Smtp(Arc<smtp::Sender>),
+}
+
+static CONFIRMATIONS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 impl Mailbox {
     pub fn open(path: PathBuf) -> io::Result<Self> {
@@ -37,20 +44,25 @@ impl Mailbox {
                 ));
             }
         }
-        Ok(Self(Arc::new(path)))
+        Ok(Self::Local(Arc::new(path)))
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self, Self::Local(_))
     }
 
     pub async fn deliver(&self, origin: &str, message: &PendingConfirmation) -> io::Result<()> {
-        let path = self
-            .0
-            .join(format!("{}-{}.txt", message.username, Uuid::now_v7()));
         let body = format!(
-            "Кому: {}\nЛогин: {}\n\nПодтвердите аккаунт за 30 минут.\n{origin}/account/verify?token={}\n",
-            message.recipient,
-            message.username,
+            "Подтвердите аккаунт за 30 минут.\n{origin}/account/verify?token={}\n",
             message.token.encoded()
         );
-        Self::write(path, body).await
+        self.deliver_confirmation(
+            Some(&message.username),
+            &message.recipient,
+            "Подтверждение аккаунта NEXUS HUB",
+            body,
+        )
+        .await
     }
 
     pub async fn deliver_support(
@@ -58,14 +70,49 @@ impl Mailbox {
         origin: &str,
         message: &nexus_people::support::guest::Mail,
     ) -> io::Result<()> {
-        let path = self.0.join(format!("support-{}.txt", Uuid::now_v7()));
         let body = format!(
-            "Кому: {}\n\nОткройте ссылку поддержки NEXUS HUB в течение {} минут.\n{origin}/support/verify?token={}\n",
-            message.recipient,
+            "Откройте ссылку поддержки NEXUS HUB в течение {} минут.\n{origin}/support/verify?token={}\n",
             nexus_people::support::guest::PROOF_MINUTES,
             message.proof.encoded()
         );
-        Self::write(path, body).await
+        self.deliver_confirmation(
+            None,
+            &message.recipient,
+            "Подтверждение доступа к поддержке NEXUS HUB",
+            body,
+        )
+        .await
+    }
+
+    async fn deliver_confirmation(
+        &self,
+        username: Option<&str>,
+        recipient: &str,
+        subject: &str,
+        body: String,
+    ) -> io::Result<()> {
+        let id = Uuid::now_v7();
+        match self {
+            Self::Local(dir) => {
+                let login = username.map_or_else(String::new, |name| format!("Логин: {name}\n"));
+                let content = format!("Кому: {recipient}\n{login}\n{body}");
+                let name = username.unwrap_or("support");
+                Self::write(dir.join(format!("{name}-{id}.txt")), content).await
+            }
+            Self::Smtp(sender) => {
+                // Ограничиваем число занятых SMTP-подтверждениями транзакций.
+                let _permit = CONFIRMATIONS.try_acquire().map_err(io::Error::other)?;
+                sender
+                    .send(
+                        recipient,
+                        subject,
+                        body,
+                        format!("<{id}@nexus-hub.invalid>"),
+                    )
+                    .await
+                    .map_err(|_| io::Error::other("SMTP не принял подтверждение."))
+            }
+        }
     }
 
     async fn write(path: PathBuf, body: String) -> io::Result<()> {

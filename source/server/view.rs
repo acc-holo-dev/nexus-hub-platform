@@ -52,6 +52,7 @@ pub struct Auth {
     pub step: &'static str,
     pub csrf: String,
     pub confirmation: Option<String>,
+    pub local_mail: bool,
 }
 
 impl Auth {
@@ -62,6 +63,7 @@ impl Auth {
             step: "register",
             csrf: String::new(),
             confirmation: None,
+            local_mail: false,
         }
     }
 
@@ -72,6 +74,7 @@ impl Auth {
             step: "login",
             csrf: String::new(),
             confirmation: None,
+            local_mail: false,
         }
     }
 
@@ -82,6 +85,7 @@ impl Auth {
             step: "verify",
             csrf: String::new(),
             confirmation,
+            local_mail: false,
         }
     }
 }
@@ -343,7 +347,7 @@ impl IntoResponse for AppError {
             ),
             Self::Mailbox => (
                 StatusCode::SERVICE_UNAVAILABLE,
-                "Не удалось записать письмо в локальный ящик. Проверьте доступ к каталогу и повторите.",
+                "Не удалось отправить письмо. Повторите попытку позже.",
             ),
         };
         let mut response = render(
