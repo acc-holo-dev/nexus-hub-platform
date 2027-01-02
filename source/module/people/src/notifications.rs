@@ -7,6 +7,7 @@ use crate::{
     support::{self, guest},
 };
 
+pub mod email;
 pub mod preferences;
 
 pub(crate) enum SupportEvent {
@@ -40,7 +41,7 @@ pub(crate) async fn record(
     .bind(kind)
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    email::enqueue(tx, ticket, kind, entry.unwrap_or(ticket)).await
 }
 
 #[derive(sqlx::FromRow)]

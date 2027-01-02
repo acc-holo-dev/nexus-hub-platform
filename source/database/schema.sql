@@ -921,7 +921,7 @@ BEGIN
         CREATE TABLE ops.notification_preferences (
             account_id uuid NOT NULL REFERENCES people.accounts(id) ON DELETE CASCADE,
             category text NOT NULL CHECK(category IN ('support_reply','support_closed')),
-            channel text NOT NULL CHECK(channel='in_app'),
+            channel text NOT NULL CONSTRAINT notification_preferences_channels_allowed CHECK(channel IN ('in_app','email')),
             enabled boolean NOT NULL,
             locale text NOT NULL DEFAULT 'ru',
             updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -930,6 +930,38 @@ BEGIN
     END IF;
     PERFORM account_id,category,channel,enabled,locale,updated_at
         FROM ops.notification_preferences LIMIT 0;
+
+    -- #73. Почтовая очередь не хранит адрес или переписку.
+    IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='ops.notification_preferences'::regclass
+               AND conname='notification_preferences_channel_check') THEN
+        ALTER TABLE ops.notification_preferences
+            DROP CONSTRAINT notification_preferences_channel_check,
+            ADD CONSTRAINT notification_preferences_channels_allowed CHECK(channel IN ('in_app','email'));
+    END IF;
+    IF to_regclass('ops.notification_email_deliveries') IS NULL THEN
+        CREATE TABLE ops.notification_email_deliveries (
+            id uuid PRIMARY KEY,
+            account_id uuid NOT NULL REFERENCES people.accounts(id) ON DELETE CASCADE,
+            event_id uuid NOT NULL,
+            kind text NOT NULL CHECK(kind IN ('support_reply','support_closed')),
+            email_verified_at timestamptz NOT NULL,
+            consent_at timestamptz NOT NULL,
+            state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','sending','sent','cancelled','failed')),
+            attempt smallint NOT NULL DEFAULT 0 CHECK(attempt BETWEEN 0 AND 5),
+            next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            lease_until timestamptz,
+            finished_at timestamptz,
+            UNIQUE (kind,event_id),
+            CHECK ((state='sending')=(lease_until IS NOT NULL)),
+            CHECK ((state IN ('sent','cancelled','failed'))=(finished_at IS NOT NULL))
+        );
+        CREATE INDEX notification_email_queued ON ops.notification_email_deliveries(next_attempt_at,id)
+            WHERE state='queued';
+        CREATE INDEX notification_email_sending ON ops.notification_email_deliveries(lease_until,id)
+            WHERE state='sending';
+    END IF;
+    PERFORM id,account_id,event_id,kind,email_verified_at,consent_at,state,attempt,next_attempt_at,lease_until,finished_at
+        FROM ops.notification_email_deliveries LIMIT 0;
 
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
