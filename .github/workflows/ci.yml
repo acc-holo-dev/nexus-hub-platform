@@ -67,6 +67,14 @@ jobs:
           python source/tests/native_accounts.py "$env:PGBIN"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python source/tests/native_publication.py "$env:PGBIN"
+      - name: Support P27 on Linux
+        if: runner.os == 'Linux'
+        run: python3 source/tests/native_support.py "$(pg_config --bindir)"
+      - name: Support P27 on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        shell: pwsh
+        run: python source/tests/native_support.py "$env:PGBIN"
 
   official-signatures:
     runs-on: ubuntu-24.04

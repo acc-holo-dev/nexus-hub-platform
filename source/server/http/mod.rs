@@ -6,6 +6,7 @@ pub mod library;
 pub mod payment;
 pub mod profile;
 pub mod resources;
+pub mod support;
 
 use axum::{
     http::{HeaderMap, HeaderValue, header},
@@ -79,6 +80,7 @@ pub async fn member_shell(
     Ok(Shell {
         username: Some(principal.username.clone()),
         moderator: roles.moderator,
+        support_agent: roles.support,
         admin_owner: roles.owner,
         refund_reviewer: app.mock.is_some() && roles.reviewer,
         finance_owner: app.mock.is_some() && roles.finance,

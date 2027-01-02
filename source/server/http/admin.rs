@@ -77,6 +77,7 @@ pub async fn overview(State(app): State<App>, headers: HeaderMap) -> Result<Resp
     let shell = Shell {
         username: Some(user.username.clone()),
         moderator: roles.moderator,
+        support_agent: roles.support,
         admin_owner: roles.owner,
         refund_reviewer: mock && roles.reviewer,
         finance_owner: mock && roles.finance,
@@ -150,7 +151,7 @@ struct Detail {
     item: Account,
     email: String,
     csrf: String,
-    permissions: [(&'static str, &'static str, bool); 2],
+    permissions: [(&'static str, &'static str, bool); 3],
 }
 
 pub async fn account(
@@ -167,6 +168,7 @@ pub async fn account(
     let permissions = [
         ("moderator", "Модерация ресурсов", item.moderator),
         ("reviewer", "Рассмотрение споров Mock", item.reviewer),
+        ("support", "Работа с обращениями", item.support),
     ];
     tx.commit().await?;
     Ok(view::render(
@@ -206,6 +208,7 @@ pub async fn change(
     let role = match form.role.as_str() {
         "moderator" => Role::Moderator,
         "reviewer" => Role::Reviewer,
+        "support" => Role::Support,
         _ => return Err(AppError::Invalid("Эти полномочия назначаются оператором.")),
     };
     let reason = form.reason.trim();

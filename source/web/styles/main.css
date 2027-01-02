@@ -330,3 +330,18 @@ main:has(> .catalog) { margin: 2rem auto; max-width: 80rem; padding: 0 var(--gap
 .admin .resource-version form { max-width:none; }
 @media(max-width:70rem) { .admin-board {grid-template-columns:1fr;} .admin-account-row {grid-template-columns:repeat(2,minmax(0,1fr));} .admin-table-head {display:none;} }
 @media(max-width:46rem) { .admin-event {grid-template-columns:minmax(0,1fr);gap:.5rem;} .admin-account-row {gap:.6rem;} }
+
+.support-layout { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.15fr); gap:1rem; align-items:start; }
+.support .about { min-width:0; overflow-wrap:anywhere; }
+.support form { max-width:none; }
+.support-ticket-row { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap; border-top:1px solid var(--edge); padding:.9rem 0; }
+.support-ticket-row form { margin:0; }
+.support-ticket-row small, .support-message small { display:block; font-size:.8rem; color:var(--muted); margin-top:.25rem; }
+.support-heading { margin-top:.85rem; }
+.support-messages { display:grid; gap:.75rem; list-style:none; padding:0; }
+.support-message { padding:.85rem 1rem; border:1px solid var(--edge); border-radius:.6rem; background:var(--bg); }
+.support-message-staff { border-inline-start:.26rem solid var(--accent); }
+.support-message>div { display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem .7rem; }
+.support-message p { margin:.4rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.support-close { border-top:1px solid var(--edge); padding-top:1rem; }
+@media(max-width:70rem) { .support-layout { grid-template-columns:minmax(0,1fr); } }

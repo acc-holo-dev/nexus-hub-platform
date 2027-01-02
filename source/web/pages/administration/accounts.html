@@ -20,7 +20,8 @@
         {% if item.moderator %}<span class="status-chip">Модератор</span>{% endif %}
         {% if item.reviewer %}<span class="status-chip">Споры</span>{% endif %}
         {% if item.finance %}<span class="status-chip">Финансы</span>{% endif %}
-        {% if !item.owner && !item.moderator && !item.reviewer && !item.finance %}<span class="muted">Участник</span>{% endif %}
+        {% if item.support %}<span class="status-chip">Поддержка</span>{% endif %}
+        {% if !item.owner && !item.moderator && !item.reviewer && !item.finance && !item.support %}<span class="muted">Участник</span>{% endif %}
       </div>
       <a href="/admin/accounts/{{ item.id }}">Управление →</a>
     </article>

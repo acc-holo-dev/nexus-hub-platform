@@ -797,6 +797,44 @@ BEGIN
         RAISE EXCEPTION 'incomplete administration audit' USING ERRCODE='NH002';
     END IF;
 
+    -- #59. Поддержка P27: новая роль и закрытая переписка.
+    IF to_regclass('ops.support_agents') IS NULL AND to_regclass('ops.tickets') IS NULL
+       AND to_regclass('ops.ticket_entries') IS NULL THEN
+        ALTER TABLE ops.role_events DROP CONSTRAINT role_events_role_check;
+        ALTER TABLE ops.role_events ADD CONSTRAINT role_events_role_check
+            CHECK(role IN ('owner','moderator','reviewer','support'));
+
+        CREATE TABLE ops.support_agents (
+            account_id uuid PRIMARY KEY REFERENCES people.accounts(id)
+        );
+        CREATE TABLE ops.tickets (
+            id uuid PRIMARY KEY,
+            requester uuid NOT NULL REFERENCES people.accounts(id),
+            assignee uuid REFERENCES people.accounts(id),
+            subject text NOT NULL CHECK(char_length(btrim(subject)) BETWEEN 3 AND 120),
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            closed_at timestamptz,
+            CHECK(assignee IS DISTINCT FROM requester),
+            CHECK(closed_at IS NULL OR assignee IS NOT NULL AND closed_at >= created_at)
+        );
+        CREATE INDEX tickets_requester_time ON ops.tickets(requester,created_at DESC,id DESC);
+        CREATE INDEX tickets_assignee_time ON ops.tickets(assignee,created_at DESC,id DESC);
+        CREATE INDEX tickets_open_time ON ops.tickets(created_at DESC,id DESC) WHERE closed_at IS NULL;
+
+        CREATE TABLE ops.ticket_entries (
+            id uuid PRIMARY KEY,
+            ticket_id uuid NOT NULL REFERENCES ops.tickets(id),
+            author uuid NOT NULL REFERENCES people.accounts(id),
+            staff boolean NOT NULL,
+            body text NOT NULL CHECK(char_length(btrim(body)) BETWEEN 1 AND 4000),
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+        );
+        CREATE INDEX ticket_entries_time ON ops.ticket_entries(ticket_id,created_at DESC,id DESC);
+    END IF;
+    PERFORM account_id FROM ops.support_agents LIMIT 0;
+    PERFORM id,requester,assignee,subject,created_at,closed_at FROM ops.tickets LIMIT 0;
+    PERFORM id,ticket_id,author,staff,body,created_at FROM ops.ticket_entries LIMIT 0;
+
     -- Проверка обязательных полей без чтения пользовательских строк.
     PERFORM id, public_id, email_norm, email_delivery, password_phc, status,
             email_verified_at, auth_epoch, created_at, updated_at FROM people.accounts LIMIT 0;
